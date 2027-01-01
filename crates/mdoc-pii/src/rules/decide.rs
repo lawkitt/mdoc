@@ -1,6 +1,7 @@
 //! What the user decides in one document.
 use super::{
     Document, Names, Number, Project, Proposal, Refused, Summary, Whose,
+    intake::lines_of_no_name,
     open::{Mark, Open, Span, What, kept, overlap, real},
     records::{At, Find, Held, Left, LeftAsIs, Once, Place, PlaceId, Source, State, Used, Wide},
     whose::{Asked, Documents, Seen},
@@ -359,6 +360,11 @@ impl Project<'_> {
         let ranges: Vec<Range<usize>> = (ranges.iter())
             .map(|range| real(&d.state, range.start)..real(&d.state, range.end))
             .collect();
+        // What the user said of a line before is still said.
+        let said: Vec<_> = (Open::of(&d.state).said())
+            .filter(|mark| mark.is_left())
+            .map(|mark| mark.range.clone())
+            .collect();
         self.commit(d, |project, d, open| {
             for at in &ranges {
                 let mut left = open.marks.iter().filter(|mark| mark.is_left());
@@ -425,6 +431,29 @@ impl Project<'_> {
             .filter(|at| ranges.iter().any(|left| overlap(left, at)))
             .collect();
         self.drop_halves(&d.id, &mut open, &finds);
+        // That lines are not one name says nothing of each of them.
+        if let Left::NotAName(category) = how {
+            let breaks = Breaks::new();
+            let whole = ranges.iter().filter(|at| !open.corrected(at));
+            let lines: Vec<_> = whole
+                .flat_map(|at| {
+                    let has =
+                        |a: &Range<usize>, b: &Range<usize>| a.start <= b.start && b.end <= a.end;
+                    let said: Vec<_> = said
+                        .iter()
+                        .filter(|one| has(at, one) && *one != at)
+                        .collect();
+                    let mut lines = lines_of_no_name(&open.text, at, category);
+                    lines.retain(|(line, _)| !said.iter().any(|one| has(one, line)));
+                    lines
+                })
+                .collect();
+            // As the line has it, with the marks around a firm's name.
+            let as_is = |_: &str, line, _: &[usize], _: &Breaks| line;
+            for (line, category) in lines {
+                find(&mut open, line, category, as_is, false, &breaks);
+            }
+        }
         self.note_asked(&d.id, &mut open);
         d.state = open.state(self.names, Some(&d.state));
         Ok(())

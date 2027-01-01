@@ -283,7 +283,9 @@ pub fn unseen(source: &str, blocks: Blocks, range: Range<usize>) -> Edits {
 }
 
 /// `words`, a name as Markdown writes it, as they read on one line: no marks,
-/// and a line end or `<br>` is a space.
+/// and a line end or `<br>` is a space. A hyphen at a line end stays where a
+/// capital or another hyphen follows it in the word: "Barrow-in-Furness", but
+/// "Whitlock".
 pub fn on_one_line(words: &str) -> String {
     // After a word, so no mark of a block starts the line.
     let mut line = String::from("x ");
@@ -297,11 +299,17 @@ pub fn on_one_line(words: &str) -> String {
         if hard_break(&line) {
             line.pop();
         }
+        let text = text[quote..].trim_start();
         if !line.ends_with('-') {
             line.truncate(line.trim_end().len());
             line.push(' ');
+        } else if text.starts_with(char::is_lowercase)
+            && line[..line.len() - 1].ends_with(char::is_alphabetic)
+            && !(text.split(char::is_whitespace).next()).is_some_and(|word| word.contains('-'))
+        {
+            line.pop();
         }
-        line.push_str(text[quote..].trim_start());
+        line.push_str(text);
     }
     for tag in table_cell_breaks(&line).into_iter().rev() {
         line.replace_range(tag, " ");

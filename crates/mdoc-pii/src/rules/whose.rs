@@ -10,6 +10,7 @@ use super::{
 };
 use crate::{Category, wordings::own_aliases};
 use std::{
+    borrow::Cow,
     cell::{OnceCell, RefCell},
     collections::{BTreeMap, HashMap, HashSet, hash_map::Entry},
     ops::{Deref, Range},
@@ -310,8 +311,11 @@ impl<'a> Seen<'a> {
             .map(|(n, words, _)| (n, words));
         for (number, words) in here.chain(there).chain(held) {
             let known = all.entry(number).or_default();
-            if !known.contains(words) {
-                known.push(words.clone());
+            match known.iter_mut().find(|one| *one == words) {
+                // How it reads at a line end is settled where it stands plainly.
+                Some(one) if one.over_lines() => *one = words.clone(),
+                Some(_) => {}
+                None => known.push(words.clone()),
             }
         }
         for (number, known) in &mut all {
@@ -938,6 +942,8 @@ pub(super) struct Asked<'a> {
 pub(super) struct Wordings {
     /// Those that may be a case of each other, and are two people.
     twins: Vec<(Rc<Words>, Rc<Words>)>,
+    /// Those with no hyphen at a line end, which say how one with it reads.
+    plain: Vec<Rc<Words>>,
 }
 
 impl Wordings {
@@ -971,7 +977,10 @@ impl Wordings {
                 }
             }
         }
-        Self { twins }
+        let known = (seen.iter()).flat_map(|seen| seen.full.values().flatten());
+        let plain = known.chain(new).filter(|words| !words.over_lines());
+        let plain = plain.cloned().collect();
+        Self { twins, plain }
     }
 
     /// Whether `a` and `b` are one name: the very same words, or a case form
@@ -979,7 +988,18 @@ impl Wordings {
     pub fn one(&self, a: &Words, b: &Words) -> bool {
         // Beside "Александра Петрова", "Александр Петров" is no case of hers.
         let fits = |a, b: &Words| !self.has_twin(b) || Words::case_of(a, b);
+        // "Black-\nwood" is no "Black-Wood" beside a "Blackwood".
+        let (a, b) = (self.read(a), self.read(b));
+        let (a, b) = (&*a, &*b);
         a == b || a.same(b) && !self.fits_two(a) && !self.fits_two(b) && fits(a, b) && fits(b, a)
+    }
+
+    /// `words` with the one reading that somebody has with no line end.
+    fn read<'w>(&self, words: &'w Words) -> Cow<'w, Words> {
+        match words.over_lines() && self.plain.iter().any(|one| **one == *words) {
+            true => Cow::Owned(words.as_shown()),
+            false => Cow::Borrowed(words),
+        }
     }
 
     fn has_twin(&self, words: &Words) -> bool {
@@ -1001,6 +1021,12 @@ impl<'a> Asked<'a> {
             })
             .collect();
         let wordings = Wordings::of(&[seen], &words);
+        let words = (words.into_iter())
+            .map(|words| match wordings.read(&words) {
+                Cow::Owned(read) => Rc::new(read),
+                Cow::Borrowed(_) => words,
+            })
+            .collect();
         Self {
             seen,
             spans,
@@ -1709,8 +1735,12 @@ impl<'s> Decided<'s> {
         };
         let long = known.iter().filter(|(.., lone, _)| !lone);
         let all = long.flat_map(|(range, .., who)| who.iter().map(move |one| (range, *one)));
+        // What was said of "Ann Smith-Jones" is not said of Ann Smith.
+        let hers = |range: &Range<usize>, one: usize| {
+            !Words::of(&seen.open.text[range.clone()]).grown(&said[one].words)
+        };
         decided.whole = all
-            .filter(|(range, one)| decided.hides(range, Some(*one)))
+            .filter(|(range, one)| decided.hides(range, Some(*one)) && hers(range, *one))
             .map(|(range, one)| (range.clone(), one))
             .collect();
         decided.whole_at = ByPlace::of(decided.whole.iter().map(|(range, _)| range));
@@ -1890,14 +1920,17 @@ impl Seen<'_> {
             .map(|(number, _)| *number)
             .collect();
         let person = |n: &Number| self.names.is_person(*n);
-        if words.len() > 1 || !held.iter().any(person) {
+        if words.len() > 1 {
             return held;
         }
-        // "Mrs Whitlock" is nobody known as a Mr, and "Mr Whitlock" not Agnes.
+        // "Mrs Whitlock" is nobody known as a Mr, nor the firm that the user
+        // made of a Mr, and "Mr Whitlock" not Agnes.
         let may_be = |n: Number| !two(self.woman(n), woman);
-        held.retain(|n| !person(n) || may_be(*n));
+        let people = held.iter().any(person);
+        held.retain(|n| may_be(*n));
         if !held.iter().any(person) {
-            return Vec::new();
+            held.retain(|n| !people || woman.is_some() && self.woman(*n) == woman);
+            return held;
         }
         let placed = (self.named())
             .filter(|(at, ..)| self.teaches[*at])

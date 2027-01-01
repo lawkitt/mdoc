@@ -4,7 +4,7 @@ use mdoc_pii::{
     Category, Detection, Recognizer,
     rules::{
         At, Copy, Document, Documents, Find, Grant, Left, Name, Names, Number, Numbers, Project,
-        Proposal, Refused, Reply, Way, Whose,
+        Proposal, Refused, Reply, State, Way, Whose,
     },
 };
 use std::{collections::BTreeMap, ops::Range};
@@ -63,6 +63,8 @@ pub struct Letter {
     pub waits: bool,
     /// Where another window still asks, in the real words, and of which text.
     pub looked: Option<(String, Vec<Range<usize>>)>,
+    /// The words with an answer that the user marked a part of before a move.
+    pub split: Vec<String>,
 }
 
 /// A place, words left as is, or a proposal, by its real words.
@@ -202,16 +204,127 @@ pub fn on_one_line(words: &str) -> String {
     words.replace('\n', " ")
 }
 
+/// `words` without the hyphens inside names, also where a line ends after one.
+fn without_hyphens(words: &str) -> String {
+    let parts: Vec<&str> = words.split_inclusive('-').collect();
+    let bare = parts.iter().enumerate().map(|(k, part)| {
+        let next = parts.get(k + 1).filter(|next| goes_on(part, next));
+        next.and(part.strip_suffix('-')).unwrap_or(part)
+    });
+    bare.collect()
+}
+
+/// The lines of the find at `range` of `text` that are each somebody's, as in a
+/// signature: it fills them all, and each is a firm with its form or two to four
+/// words with a capital. From a line with a number on it is one address. A line
+/// that ends in a hyphen inside a name is one with the next. None where it is
+/// one name.
+pub fn line_by_line(text: &str, range: &Range<usize>) -> Option<Vec<Range<usize>>> {
+    let says = |part: &str| part.contains(char::is_alphanumeric);
+    let before = text[..range.start].rsplit('\n').next()?;
+    let after = text[range.end..].split('\n').next()?;
+    if says(before) || says(after) {
+        return None;
+    }
+    let mut whole: Vec<Range<usize>> = Vec::new();
+    for line in text[range.clone()].split('\n') {
+        let at = line.as_ptr() as usize - text.as_ptr() as usize;
+        let end = at + line.len();
+        match whole
+            .last_mut()
+            .filter(|last| goes_on(&text[(**last).clone()], line))
+        {
+            Some(last) => last.end = end,
+            None => whole.push(at..end),
+        }
+    }
+    let mut lines = Vec::new();
+    for Range { start: at, end } in whole {
+        let line = &text[at..end];
+        let bare = line.trim_start_matches([' ', '>', '-']);
+        let from = at + line.len() - bare.len();
+        let bare = bare.trim_end_matches([' ', ',']);
+        // "Lorenz GmbH & Co. KG" is a firm, too.
+        let name = bare
+            .trim_end_matches(" KG")
+            .trim_end_matches(" & Co.")
+            .trim_end_matches(" & Co");
+        let name = &on_one_line(name);
+        let words: Vec<_> = (name.split([' ', '.']))
+            .filter(|word| says(word) && *word != "van")
+            .map(|word| word.trim_matches(|c: char| !c.is_alphanumeric()))
+            .collect();
+        let form = |word: &&&str| no_find(word, Category::Organization);
+        // "Lee, ООО «Кедр»; A." is no firm: the form is at one end of a name.
+        let ends = [words.first(), words.last()];
+        let forms = match ends.iter().flatten().any(form) {
+            true => words.iter().filter(form).count(),
+            false => 0,
+        };
+        let small = |word: &&str| word.contains(char::is_lowercase);
+        // "ООО" or "АКЦИОНЕРНОЕ ОБЩЕСТВО" with its name in the next line, and
+        // "Prof. Dr." with hers.
+        let person = (2..5).contains(&words.len())
+            && !words.iter().all(|word| aside(word))
+            && words
+                .iter()
+                .all(|word| word.starts_with(char::is_uppercase))
+            && !name.contains('&')
+            && !(words.iter().any(small)
+                && words
+                    .iter()
+                    .any(|word| word.chars().count() > 1 && !small(word)));
+        if !lines.is_empty() && bare.starts_with(char::is_numeric) {
+            lines.push(from..range.end);
+            break;
+        } else if forms > 0 && words.len() > forms || forms == 0 && person {
+            lines.push(from..from + bare.len());
+        } else if !bare.is_empty() {
+            return None;
+        }
+    }
+    (lines.len() > 1).then_some(lines)
+}
+
+/// Whether mdoc asks about `wait`, found before, as `words`: "Ms Lee\n12 Harbour
+/// Street", found as one address, without the title.
+pub fn waited(wait: &str, words: &str) -> bool {
+    let title = wait.strip_suffix(words);
+    title.is_some_and(|title| title.split_whitespace().all(aside))
+}
+
+/// Whether a name goes on after the hyphen at the end of `line`, in a quoted
+/// mail too.
+fn goes_on(line: &str, next: &str) -> bool {
+    line.strip_suffix('-')
+        .is_some_and(|name| name.ends_with(char::is_alphabetic))
+        && next
+            .trim_start_matches(['\n', '>', ' '])
+            .starts_with(char::is_alphabetic)
+}
+
+/// Whether `at` begins or ends in the middle of a word of `text`, as no finder
+/// does: "Smith-\nJones" of "Smith-\nJonesAnn".
+fn cuts_word(text: &str, at: &Range<usize>) -> bool {
+    let part = |c: char| c.is_alphanumeric() || is_combining_mark(c);
+    text[..at.start].ends_with(part) || text[at.end..].starts_with(part)
+}
+
 /// Whether `word`, left alone of a find, is nobody's name: "Sie", "Le" of
 /// "Le Bihan", or the legal form of a firm.
 pub fn no_find(word: &str, category: Category) -> bool {
     match category {
         Category::Person => ["Sie", "Le"].contains(&word),
         Category::Organization => {
-            ["Ltd", "Limited", "LLP", "ООО"].contains(&word.trim_end_matches('.'))
+            ["Ltd", "Limited", "LLP", "GmbH", "ООО"].contains(&word.trim_end_matches('.'))
         }
         _ => false,
     }
+}
+
+/// Whether `word` is a title or a part of a spelled-out legal form.
+pub fn aside(word: &str) -> bool {
+    ["Prof", "Dr", "Mr", "Ms", "Miss", "АКЦИОНЕРНОЕ", "ОБЩЕСТВО"].contains(&word)
 }
 
 /// Where `text` says `alias`, and no longer one.
@@ -223,7 +336,7 @@ pub fn said<'t>(text: &'t str, alias: &'t str) -> impl Iterator<Item = Range<usi
 }
 
 /// The words that `one` must be asked about with: all of a firm or a street
-/// that nothing parts, and else those with a capital.
+/// that nothing parts, but no title, and else those with a capital.
 fn must_ask(text: &str, one: &Detection) -> Vec<Range<usize>> {
     let words = &text[one.range.clone()];
     let marks = ['*', '_', '~', '`', '=', '|', '[', ']', '<', '-'];
@@ -249,7 +362,7 @@ fn must_ask(text: &str, one: &Detection) -> Vec<Range<usize>> {
         let word = &text[at.clone()];
         let listed = one.recognizer == Recognizer::UserList;
         let inside = one.range.start <= at.start && at.end <= one.range.end;
-        inside && says_more(word) && (listed || !no_find(word, one.category))
+        inside && says_more(word) && !aside(word) && (listed || !no_find(word, one.category))
     });
     all
 }
@@ -504,6 +617,13 @@ impl World {
             });
         });
         let held = self.letters.get_mut(letter).expect("it is there");
+        let (real, wide) = (held.d.real_text(), &held.d.state.wide);
+        let at = |at| held.d.state.real(at);
+        let split = wide
+            .iter()
+            .map(|wide| real[at(wide.range.start)..at(wide.range.end)].into());
+        let split: Vec<String> = split.collect();
+        held.split.extend(split);
         (held.d, held.project) = (d, to);
         self.on(letter, |_, _| Ok(()))
     }
@@ -926,8 +1046,16 @@ impl World {
         }
     }
 
-    /// A name over a line end of `text` is no more names there than on one line.
-    fn one_over_lines(&mut self, letter: &str, text: &str, found: Vec<Detection>) -> Played {
+    /// A name over a line end of the text that had the state `before` is no more
+    /// names there than on one line.
+    fn one_over_lines(&mut self, letter: &str, before: &State, found: Vec<Detection>) -> Played {
+        let text = &before.text;
+        // One at the end may go on in the next line. A name that waited in the
+        // letter already, "Lee\nBob", is asked about here, too.
+        let waits = before.finds.iter().map(|find| &find.range);
+        let waits: Vec<_> = waits
+            .map(|at| &text[at.start.offset..at.end.offset])
+            .collect();
         let owner = self.owner(letter);
         for one in found {
             let words = &text[one.range.clone()];
@@ -938,30 +1066,52 @@ impl World {
             // "Lee A. M." of "Ann\nLee A. M. Lee" is a name too.
             let (before, after) = (&text[..one.range.start], &text[one.range.end..]);
             let beside = [
-                before.split_whitespace().next_back(),
+                before.split_whitespace().rfind(|word| *word != ">"),
                 after.split_whitespace().next(),
             ];
             let initial = beside.into_iter().flatten().any(|word| !says_more(word));
             // The same words may stand whole elsewhere: "ПетровуBob".
-            let part = |c: char| c.is_alphanumeric() || is_combining_mark(c);
-            let cut = before.ends_with(part) || after.starts_with(part);
+            let cut = cuts_word(text, &one.range);
             let line = text[..one.range.start].rsplit('\n').next();
             // A quote that begins on the next line is another writer's text.
             let quoted = line.is_some_and(|line| line.starts_with('>'));
             let quote = words.contains("\n>") && !quoted;
+            let by_line = line_by_line(text, &one.range).is_some();
             if !named(one.category)
+                || one.category == Category::Address && by_line
                 || initial
                 || cut
-                || people
+                || people && !by_line
                 || quote
                 || !words.contains('\n')
                 || words.contains("\n\n")
-                || words.contains(marks)
+                || without_hyphens(words).contains(marks)
                 || line.is_some_and(|line| {
                     line.starts_with('#') || line.trim_start().starts_with("<!--")
                 })
                 || after_comment(text, one.range.start)
             {
+                continue;
+            }
+            if let Some(lines) = line_by_line(text, &one.range) {
+                let mut d = Document::new("new", text);
+                let asked = self.within(&owner, |project, _| {
+                    let finds = project.finds(&d, vec![one.clone()]);
+                    project.found(&mut d, &finds.expect("they are of its text"));
+                    project.proposals(&d)
+                });
+                let over = |line: &Range<usize>, p: &Proposal| {
+                    p.range.start < line.end && line.start < p.range.end
+                };
+                let two = |p: &Proposal| {
+                    lines.iter().filter(|line| over(line, p)).count() > 1
+                        && !waits.iter().any(|wait| waited(wait, &p.words))
+                };
+                if !lines.iter().all(|line| asked.iter().any(|p| over(line, p)))
+                    || asked.iter().any(two)
+                {
+                    return Err(Stop::Broken(format!("{words:?} is no find for each line")));
+                }
                 continue;
             }
             let flat = on_one_line(words);
@@ -1005,13 +1155,64 @@ impl World {
                 && text[at.end..].starts_with('\n')
                 && after_comment(&text, at.start)
         };
-        match (cut.iter()).find(|at| !said(at) && !alias(at) && !number(at)) {
+        // So is the "12" of "12\n> Harbour Street": the quote begins its own block.
+        let quote = |at: &&Range<usize>| {
+            text[(*at).clone()].chars().all(char::is_numeric)
+                && text[..at.start].ends_with("\n\n")
+                && text[at.end..].starts_with("\n> ")
+        };
+        // A lone "Le", whose "Bihan" has its alias, is nobody, and so is the "van"
+        // between "Maria" and "Dyke" that are asked about apart.
+        let particle = |at: &&Range<usize>| {
+            let word = &text[(*at).clone()];
+            word == "van" || no_find(word, Category::Person)
+        };
+        let asks =
+            |at: &&Range<usize>| said(at) || alias(at) || number(at) || quote(at) || particle(at);
+        match cut.iter().find(|at| !asks(at)) {
             Some(at) => Err(Stop::Broken(format!(
                 "nobody asks about {:?}",
                 &text[at.clone()]
             ))),
             None => Ok(()),
         }
+    }
+
+    /// The words of what a scan `detected` that mdoc has to ask about.
+    fn to_ask(&self, letter: &str, detected: &[Detection]) -> Vec<Range<usize>> {
+        let state = &self.letters[letter].d.state;
+        (detected.iter())
+            .filter(|one| named(one.category) && !cuts_word(&state.text, &one.range))
+            .flat_map(|one| must_ask(&state.text, one))
+            .filter(|at| !state.roles.contains(&state.text[at.clone()].to_lowercase()))
+            .map(|at| state.real(at.start.into())..state.real(at.end.into()))
+            .collect()
+    }
+
+    /// What [`Self::all_asked`] says of `words` if mdoc asks about nothing that a
+    /// scan found.
+    pub fn unasked(&self, letter: &str, words: &str) -> Played {
+        let mut mute = self.clone();
+        let held = mute.letters.get_mut(letter).expect("it is there");
+        held.d.state.finds.clear();
+        let at = held.d.real_text().find(words).expect("it has them");
+        mute.all_asked(letter, std::slice::from_ref(&(at..at + words.len())))
+    }
+
+    /// The same of a person's name that a scan finds in `words`.
+    pub fn unasked_find(&self, letter: &str, words: &str) -> Played {
+        let at = (self.letters[letter].d.state.text.find(words)).expect("it has them");
+        let find = Detection {
+            range: at..at + words.len(),
+            category: Category::Person,
+            score: 1.,
+            recognizer: Recognizer::Model,
+        };
+        let mut mute = self.clone();
+        let held = mute.letters.get_mut(letter).expect("it is there");
+        held.d.state.finds.clear();
+        let read = mute.to_ask(letter, &[find]);
+        mute.all_asked(letter, &read)
     }
 
     fn act(&mut self, letter: &str, verb: &str, rest: &str, one: &str, other: &str) -> Played {
@@ -1072,6 +1273,7 @@ impl World {
                         Some((words, "case")) => (words, Category::CaseNumber),
                         Some((words, "tax")) => (words, Category::Tax),
                         Some((words, "phone")) => (words, Category::Phone),
+                        Some((words, "id")) => (words, Category::Identity),
                         Some((words, "url")) => (words, Category::Url),
                         _ => (words, category(words)),
                     };
@@ -1102,12 +1304,7 @@ impl World {
                 }
                 let whole = detected.clone();
                 let state = self.letters[letter].d.state.clone();
-                let read: Vec<_> = (detected.iter())
-                    .filter(|one| named(one.category))
-                    .flat_map(|one| must_ask(&state.text, one))
-                    .filter(|at| !state.roles.contains(&state.text[at.clone()].to_lowercase()))
-                    .map(|at| state.real(at.start.into())..state.real(at.end.into()))
-                    .collect();
+                let read = self.to_ask(letter, &detected);
                 self.on(letter, |project, d| {
                     let finds = project.finds(d, detected).expect("they are of its text");
                     project.found(d, &finds);
@@ -1115,7 +1312,7 @@ impl World {
                 })?;
                 self.all_asked(letter, &read)?;
                 self.unseen_elsewhere(letter, &state.text, &whole)?;
-                self.one_over_lines(letter, &state.text, whole)
+                self.one_over_lines(letter, &state, whole)
             }
             "all" => self.on(letter, |project, d| {
                 let asked = Proposal::for_all(project.proposals(d));

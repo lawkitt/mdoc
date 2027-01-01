@@ -1,5 +1,5 @@
 The fixed cases of the names rebuild (#2170): 149 of the test model's 168, and
-629 on real words. `##` starts a case with an empty Vault, `--` goes on in the
+722 on real words. `##` starts a case with an empty Vault, `--` goes on in the
 one before. Steps stand in lines, or on one line with " / " between them;
 `world.rs` says what each does. `A@2` is a letter of Project 2,
 `A@0` an Unfiled one, `A` one of Project 1. `=` is what leaves, checked and recorded; `stands` the stored text.
@@ -1127,7 +1127,7 @@ B: = > Call PHONE_1 about CASE_2.
 C: doc - 555-123-\n- 4567 / C: asks
 ## and for a name with a hyphen that goes on with a small letter
 A: doc See Rostov-on-Don Ltd and ab-cd-12. / A: scan Rostov-on-Don Ltd=org / A: detect ab-cd-12=case / A: all / B: doc Mr Lee of Rostov-\non-Don Ltd has ab-\ncd-12. / B: refused / B: all
-B: = Mr Lee of ORG_3 has CASE_4.
+B: = Mr Lee of ORG_1 has CASE_2.
 C: doc > The Rostov-\n> on-Don Ltd left. / C: asks Rostov-\n> on-Don Ltd / D: doc See Smith-Jones. / D: scan Smith-Jones / D: all / E: doc Signed by Smith-\njones. / E: asks Smith-\njones
 F: doc See ООО Ростов-на-Дону. / F: scan ООО Ростов-на-Дону=org / F: all / G: doc Тут ООО Ростов-\nна-Дону. / G: asks ООО Ростов-\nна-Дону
 H: doc Paid at length by the tenant[^lee] who is Smith-\njones here.\n\n[^lee]: A note. / H: asks Smith-\njones
@@ -2111,6 +2111,22 @@ A: doc Sam Grant paid. S. Morgan wrote. / A: scan Sam Grant|S. Morgan / A: all /
 B: doc Mr Sam Grant paid. Mrs S. Morgan wrote. Mrs Sarah Morgan arrived. Mrs Grant left. / B: scan Sam Grant|S. Morgan|Sarah Morgan|Grant#1 / B: all / B: stands Mr PERSON_1 paid. Mrs PERSON_3 wrote. Mrs PERSON_3 arrived. Mrs PERSON_4 left.
 ## initials with the other title are somebody else
 A: doc Mr S. Okafor wrote. / A: scan S. Okafor / A: all / B: doc Mrs Sarah Okafor arrived. Okafor left. / B: scan Sarah Okafor|Okafor#1 / B: all / B: stands Mrs PERSON_2 arrived. PERSON_3 left.
+## "Lee" of "Ms Lee Parker" may be half of a longer name, so a Mr Lee is somebody else
+A: doc Ms Lee Parker paid. / A: scan Lee / A: all / B: doc Mr Lee left. / B: scan Lee / B: all / B: stands Mr PERSON_2 left.
+## and so is each full name with that surname
+A: doc Ms Lee Parker paid. / A: scan Lee / A: all / B: doc Ann Lee came. / B: scan Ann Lee / B: all / B: stands PERSON_2 came.
+C: doc Ms Mary Lee came. / C: scan Mary Lee / C: all / C: stands Ms PERSON_3 came. / D: doc Daniel Lee came. / D: scan Daniel Lee / D: all / D: stands PERSON_4 came.
+## also behind a first name
+A: doc Ms Ann Lee paid. / A: scan Lee / A: all / B: doc Mr Lee left. / B: scan Lee / B: all / B: stands Mr PERSON_2 left.
+## as a first name alone
+A: doc Daniel Hart paid. / A: scan Daniel / A: all / B: doc Daniel Weil came. / B: scan Daniel Weil / B: all / C: doc Daniel left. / C: scan Daniel / C: all / C: stands PERSON_3 left.
+## a firm's surname says nothing of a person
+A: doc Mr Lee Partners Ltd paid. / A: scan Lee Partners Ltd=org / A: all / B: doc Ms Ann Lee came. Lee left. / B: scan Ann Lee|Lee#1 / B: all / B: stands Ms PERSON_2 came. PERSON_2 left.
+## two such halves stay two people when one letter moves in
+A: doc Ms Lee Parker signed. / A: scan Lee / A: all / B@0: doc Ms Lee Foster objected. / B: mark Lee / B: all / B: move 1 / B: stands Ms PERSON_2 Foster objected.
+A: fix Lee#0|Lee Parker / B: fix Lee#0|Lee Foster / A: stands Ms PERSON_1 signed. / B: stands Ms PERSON_2 objected.
+## also where the word stands alone there, too
+A: doc Ms Lee Parker signed. / A: scan Lee / A: all / B@0: doc Ms Lee Foster objected. Lee left. / B: mark Lee#0 / B: all / B: move 1 / B: stands Ms PERSON_2 Foster objected. PERSON_2 left.
 ## one answer about all of a firm is enough, whatever was replaced inside it before
 A: doc Elm Row LLP met Elm Row Limited. / A: scan Elm=org / A: all / A: scan Elm Row LLP=org|Elm Row Limited=org / A: replace Elm Row LLP / A: keep Elm Row Limited / A: asks / A: stands ORG_2 met ORG_1 Row Limited.
 ## also as Not a name, and Undo asks again
@@ -2185,3 +2201,193 @@ A: mark Ltd=org / A: asks Ltd|Lee, **Ann Stone**
 A: doc We hired Dow-\nJones. Tara Jones signed. / A: detect Jones=org|Tara Jones / A: all / A: stands We hired ORG_1. PERSON_2 signed.
 ## a name before a kept address at a line end is asked about alone
 A: doc Send. Jones@example.org. / A: scan Jones@example.org / A: keep Jones@example.org / A: over Send. |Robert Hart signed. Send to Bob-\n / A: detect Robert Hart / A: asks Robert Hart|Bob
+## a signature is asked about line by line, with nobody known
+B@1: doc Kind regards\nJonas Weil\nHalvard Roofing Ltd / B: detect Jonas Weil\nHalvard Roofing Ltd=org / B: asks Jonas Weil|Halvard Roofing Ltd / B: all / B: stands Kind regards\nPERSON_1\nORG_2
+## so is one that was found as a person
+B@1: doc Kind regards\nJonas Weil\nHalvard Roofing Ltd / B: detect Jonas Weil\nHalvard Roofing Ltd / B: asks Jonas Weil|Halvard Roofing Ltd / B: all / B: stands Kind regards\nPERSON_1\nORG_2
+## and a letterhead
+B@1: doc Halvard Roofing Ltd\nJonas Weil\n\nDear Ann, / B: detect Halvard Roofing Ltd\nJonas Weil=org / B: asks Halvard Roofing Ltd|Jonas Weil / B: all / B: stands ORG_1\nPERSON_2\n\nDear Ann,
+## and with both known: each keeps its alias
+A@1: doc Jonas Weil met Halvard Roofing Ltd. / A: scan Jonas Weil|Halvard Roofing Ltd=org / A: all / B@1: doc Kind regards\nJonas Weil\nHalvard Roofing Ltd / B: detect Jonas Weil\nHalvard Roofing Ltd=org / B: all / B: stands Kind regards\nPERSON_1\nORG_2
+## and in the other order, found as a person
+A@1: doc Jonas Weil met Halvard Roofing Ltd. / A: scan Jonas Weil|Halvard Roofing Ltd=org / A: all / B@1: doc Halvard Roofing Ltd\nJonas Weil\n\nDear Ann, / B: detect Halvard Roofing Ltd\nJonas Weil / B: all / B: stands ORG_2\nPERSON_1\n\nDear Ann,
+## and with one of the two known
+A@1: doc Jonas Weil sat. / A: scan Jonas Weil / A: all / B@1: doc Kind regards\nJonas Weil\nOdell Timber Ltd / B: detect Jonas Weil\nOdell Timber Ltd=org / B: all / B: stands Kind regards\nPERSON_1\nORG_2
+## and where the names became known only later
+B@1: doc Kind regards\nJonas Weil\nHalvard Roofing Ltd / B: detect Jonas Weil\nHalvard Roofing Ltd=org / A@1: doc Jonas Weil met Halvard Roofing Ltd. / A: scan Jonas Weil|Halvard Roofing Ltd=org / A: all / B: all / B: stands Kind regards\nPERSON_1\nORG_2
+## two people are two
+B@1: doc Yours\nJonas Weil\nMaya Hart / B: detect Jonas Weil\nMaya Hart / B: asks Jonas Weil|Maya Hart
+## and two firms with no form
+B@1: doc Yours\nHalvard Roofing\nOdell Timber / B: detect Halvard Roofing\nOdell Timber=org / B: all / B: stands Yours\nORG_1\nORG_2
+## four people and firms are four
+B@1: doc Jonas Weil\nHalvard Roofing Ltd\nMaya Hart\nOdell Timber Ltd\n\nDear Ann, / B: detect Jonas Weil\nHalvard Roofing Ltd\nMaya Hart\nOdell Timber Ltd=org / B: asks Jonas Weil|Halvard Roofing Ltd|Maya Hart|Odell Timber Ltd
+## from a line with a number on it is one address
+B@1: doc Jonas Weil\nHalvard Roofing Ltd\n12 Elm Street\nBarrow Town\n\nDear Ann, / B: detect Jonas Weil\nHalvard Roofing Ltd\n12 Elm Street\nBarrow Town=org / B: asks Jonas Weil|Halvard Roofing Ltd|12 Elm Street\nBarrow Town / B: all / B: stands PERSON_1\nORG_2\nADDRESS_3\n\nDear Ann,
+## which Not a name for the first line leaves a question, too
+B@1: doc Jonas Weil\nHalvard Roofing Ltd\n12 Elm Street\nBarrow Town\n\nDear Ann, / B: detect Jonas Weil\nHalvard Roofing Ltd\n12 Elm Street\nBarrow Town=org / B: not Jonas Weil / B: asks Halvard Roofing Ltd|12 Elm Street\nBarrow Town
+## one name over an address, in a quoted mail
+B@1: doc > Jonas Weil\n> 12 Elm Street\n> Barrow Town / B: detect Jonas Weil\n> 12 Elm Street\n> Barrow Town / B: asks Jonas Weil|12 Elm Street\n> Barrow Town
+## a line that is no name keeps the find whole
+B@1: doc Jonas Weil\nroofing works\nHalvard Ltd / B: detect Jonas Weil\nroofing works\nHalvard Ltd=org / B: asks Jonas Weil\nroofing works\nHalvard Ltd
+## initials and capitals are a person too
+B@1: doc J. WEIL\nJ. Weil\nHalvard Ltd / B: detect J. WEIL\nJ. Weil\nHalvard Ltd=org / B: asks J. WEIL|J. Weil|Halvard Ltd
+## a firm that is wrapped over two full lines is one
+B@1: doc Ashmoor & Brindle NHS\nFoundation Services Ltd / B: detect Ashmoor & Brindle NHS\nFoundation Services Ltd=org / B: asks Ashmoor & Brindle NHS\nFoundation Services Ltd
+## the lines of a cell are asked about each
+B@1: doc | Who | What |\n| --- | --- |\n| Jonas Weil<br>Halvard Roofing Ltd | paid | / B: detect Jonas Weil<br>Halvard Roofing Ltd=org / B: asks Jonas Weil|Halvard Roofing Ltd
+## also in a quoted mail
+B@1: doc > Jonas Weil\n> Halvard Roofing Ltd / B: detect Jonas Weil\n> Halvard Roofing Ltd=org / B: asks Jonas Weil|Halvard Roofing Ltd
+## and in a list
+B@1: doc - Jonas Weil\n- Halvard Roofing Ltd / B: detect Jonas Weil\n- Halvard Roofing Ltd=org / B: asks Jonas Weil|Halvard Roofing Ltd
+## and with a comma at the end of a line
+B@1: doc Jonas Weil,\nHalvard Roofing Ltd / B: detect Jonas Weil,\nHalvard Roofing Ltd=org / B: asks Jonas Weil|Halvard Roofing Ltd
+## and in bold
+B@1: doc **Jonas Weil**\n**Halvard Roofing Ltd** / B: detect Jonas Weil**\n**Halvard Roofing Ltd=org / B: asks Jonas Weil|Halvard Roofing Ltd
+## and beside a line that has its alias
+B@1: doc Jonas Weil\nHalvard Roofing Ltd\nMaya Hart / B: detect Maya Hart / B: all / B: detect Jonas Weil\nHalvard Roofing Ltd\n§=org / B: asks Jonas Weil|Halvard Roofing Ltd
+## Not a name for one line leaves the other a question
+B@1: doc Corin Ashby\nThistlewood Lamps Ltd\n22 Weir Lane\nMorpeth NE61 1QD\n\nDear Mr Ibsen, / B: detect Corin Ashby\nThistlewood Lamps Ltd=org / B: asks Corin Ashby|Thistlewood Lamps Ltd / B: not Corin Ashby / B: asks Thistlewood Lamps Ltd / B: undo / B: not Thistlewood Lamps Ltd / B: asks Corin Ashby
+## Undo gives both back
+B@1: doc Kind regards\nJonas Weil\nHalvard Roofing Ltd / B: detect Jonas Weil\nHalvard Roofing Ltd=org / B: all / B: undo / B: asks Jonas Weil|Halvard Roofing Ltd
+## a firm that is wrapped inside its sentence is one
+B@1: doc We met Halvard\nRoofing Ltd today. / B: detect Halvard\nRoofing Ltd=org / B: asks Halvard\nRoofing Ltd
+## and a person of whom two others have a half
+A@1: doc Ann Stone met Mr Lee. / A: scan Ann Stone|Lee / A: all / B@1: doc We met Ann\nLee / B: detect Ann\nLee / B: asks Ann\nLee
+## and one with its legal form on the next line
+B@1: doc Jonas Weil\nLtd / B: detect Jonas Weil\nLtd=org / B: asks Jonas Weil\nLtd
+## or before it
+B@1: doc ООО\n«Кедр» / B: detect ООО\n«Кедр»=org / B: asks ООО\n«Кедр»
+## what the user marks over two lines is one name
+B@1: doc Kind regards\nJonas Weil\nHalvard Roofing Ltd / B: mark Jonas Weil\nHalvard Roofing Ltd=org / B: asks Jonas Weil\nHalvard Roofing Ltd
+## a hyphen before a small letter: learned over a line end, plain elsewhere
+A@1: doc He saw Barrow-\nin-Furness now. / A: scan Barrow-\nin-Furness / A: all / B@1: doc We met Barrow-in-Furness again. / B: asks Barrow-in-Furness / B: all / B: stands We met PERSON_1 again. / C@1: doc So Barrow-in-Furness left. / C: scan Barrow-in-Furness / C: all / C: stands So PERSON_1 left.
+## a hyphen before a small letter: learned plain, over a line end elsewhere
+A@1: doc He saw Barrow-in-Furness now. / A: scan Barrow-in-Furness / A: all / B@1: doc We met Barrow-\nin-Furness again. / B: asks Barrow-\nin-Furness / B: all / B: stands We met PERSON_1 again. / C@1: doc So Barrow-\nin-Furness left. / C: scan Barrow-\nin-Furness / C: all / C: stands So PERSON_1 left.
+## the same in Russian: learned over a line end, plain elsewhere
+A@1: doc He saw Ростов-\nна-Дону now. / A: scan Ростов-\nна-Дону / A: all / B@1: doc We met Ростов-на-Дону again. / B: asks Ростов-на-Дону / B: all / B: stands We met PERSON_1 again. / C@1: doc So Ростов-на-Дону left. / C: scan Ростов-на-Дону / C: all / C: stands So PERSON_1 left.
+## the same in Russian: learned plain, over a line end elsewhere
+A@1: doc He saw Ростов-на-Дону now. / A: scan Ростов-на-Дону / A: all / B@1: doc We met Ростов-\nна-Дону again. / B: asks Ростов-\nна-Дону / B: all / B: stands We met PERSON_1 again. / C@1: doc So Ростов-\nна-Дону left. / C: scan Ростов-\nна-Дону / C: all / C: stands So PERSON_1 left.
+## with no other hyphen: learned over a line end, plain elsewhere
+A@1: doc He saw Ann Smith-\njones now. / A: scan Ann Smith-\njones / A: all / B@1: doc We met Ann Smith-jones again. / B: asks Ann Smith-jones / B: all / B: stands We met PERSON_1 again. / C@1: doc So Ann Smith-jones left. / C: scan Ann Smith-jones / C: all / C: stands So PERSON_1 left.
+## with no other hyphen: learned plain, over a line end elsewhere
+A@1: doc He saw Ann Smith-jones now. / A: scan Ann Smith-jones / A: all / B@1: doc We met Ann Smith-\njones again. / B: asks Ann Smith-\njones / B: all / B: stands We met PERSON_1 again. / C@1: doc So Ann Smith-\njones left. / C: scan Ann Smith-\njones / C: all / C: stands So PERSON_1 left.
+## a word that is only broken: learned over a line end, plain elsewhere
+A@1: doc He saw Ann Whit-\nlock now. / A: scan Ann Whit-\nlock / A: all / B@1: doc We met Ann Whitlock again. / B: asks Ann Whitlock / B: all / B: stands We met PERSON_1 again. / C@1: doc So Ann Whitlock left. / C: scan Ann Whitlock / C: all / C: stands So PERSON_1 left.
+## a word that is only broken: learned plain, over a line end elsewhere
+A@1: doc He saw Ann Whitlock now. / A: scan Ann Whitlock / A: all / B@1: doc We met Ann Whit-\nlock again. / B: asks Ann Whit-\nlock / B: all / B: stands We met PERSON_1 again. / C@1: doc So Ann Whit-\nlock left. / C: scan Ann Whit-\nlock / C: all / C: stands So PERSON_1 left.
+## a hyphened name in a quoted mail
+A@1: doc > He saw Barrow-\n> in-Furness now. / A: scan Barrow-\n> in-Furness / A: all / B@1: doc We met Barrow-in-Furness again. / B: asks Barrow-in-Furness / B: all / B: stands We met PERSON_1 again.
+## a number at a line end stays as it is
+A@1: doc No AB-\n12 ran. / A: scan AB-\n12=other / A: all / B@1: doc No AB-12 ran, AB12 sat. / B: asks AB-12
+## a word that is always hidden leaves the rest of its line a question
+A@1: doc Jonas Weil\nNorthstar Halvard Ltd\n\nDear Ann, / A: detect Jonas Weil\nNorthstar Halvard Ltd=org|Northstar=always / A: asks Jonas Weil|Northstar|Halvard Ltd
+## an e-mail in the line of the address leaves the address a question
+A@1: doc Jonas Weil\n12 Elm Street, ann@lee.example.org\n\nDear Ann, / A: detect Jonas Weil\n12 Elm Street, ann@lee.example.org|ann@lee.example.org / A: asks Jonas Weil|12 Elm Street|ann@lee.example.org
+## a line with the legal form alone belongs to the next one
+A@1: doc АКЦИОНЕРНОЕ ОБЩЕСТВО\n«Северный Ветер»\n\nДобрый день / A: detect АКЦИОНЕРНОЕ ОБЩЕСТВО\n«Северный Ветер»=org / A: asks АКЦИОНЕРНОЕ ОБЩЕСТВО\n«Северный Ветер»
+## and so does one with titles alone
+A@1: doc Prof. Dr.\nAnna Schmidt\n\nDear Ann, / A: detect Prof. Dr.\nAnna Schmidt / A: asks Prof. Dr.\nAnna Schmidt
+## a bar in a paragraph is no cell
+A@1: doc Supplier | North Star\nTrading Ltd\n\nDear Ann, / A: detect North Star\nTrading Ltd=org / A: asks North Star\nTrading Ltd
+## a broken word before another hyphen is known unbroken
+A@1: doc Signed by Ander-\nson-Smith today. / B@1: doc We contacted Anderson-Smith yesterday. / A: detect Ander-\nson-Smith / A: all / B: asks Anderson-Smith
+## a soft hyphen after the line end hides no known name
+A@1: doc Smith-Jones left. / B@1: doc Signed by Smith-\njo­nes today. / A: detect Smith-Jones / A: all / B: asks Smith-\njo­nes
+## Black-Wood is nobody else for a broken Blackwood
+A@1: doc Paid by Ann Black-\nwood yesterday.\nWitness: Ann Blackwood.\nSolicitor: Ann Black-Wood. / A: scan Ann Black-\nwood|Ann Blackwood|Ann Black-Wood / A: all / A: stands Paid by PERSON_1 yesterday.\nWitness: PERSON_1.\nSolicitor: PERSON_2.
+## Not a name on a find that stays whole asks about each of its lines
+A@1: doc Thanks\nJonas\nHalvard Roofing Ltd\n\nBye now. / A: detect Jonas\nHalvard Roofing Ltd=org / A: asks Jonas\nHalvard Roofing Ltd / A: not Jonas\nHalvard Roofing Ltd / A: asks Jonas|Halvard Roofing Ltd / A: detect Jonas\nHalvard Roofing Ltd=org / A: asks Jonas|Halvard Roofing Ltd / A: type More text. / A: detect Jonas\nHalvard Roofing Ltd=org / A: asks Jonas|Halvard Roofing Ltd
+## and one of them that has its answer keeps it
+A@1: doc Thanks\nJonas\nHalvard Roofing Ltd\n\nBye now. / A: detect Jonas\nHalvard Roofing Ltd=org / A: not Jonas\nHalvard Roofing Ltd / A: not Jonas / A: detect Jonas\nHalvard Roofing Ltd=org / A: asks Halvard Roofing Ltd / A: all / A: stands Thanks\nJonas\nORG_1\n\nBye now.
+## which Undo takes back
+A@1: doc Ashby and Sons\nHalvard Roofing Ltd / A: detect Ashby and Sons\nHalvard Roofing Ltd=org / A: not Ashby and Sons\nHalvard Roofing Ltd / A: asks Ashby and Sons|Halvard Roofing Ltd / A: undo / A: asks Ashby and Sons\nHalvard Roofing Ltd
+## Keep is said of all the lines
+A@1: doc Ashby and Sons\nHalvard Roofing Ltd / A: detect Ashby and Sons\nHalvard Roofing Ltd=org / A: keep Ashby and Sons\nHalvard Roofing Ltd / A: asks
+## a greeting over a signature
+A@1: doc Yours sincerely\nJonas Weil\nOdell Timber Ltd / A: detect Yours sincerely\nJonas Weil\nOdell Timber Ltd=org / A: not Yours sincerely\nJonas Weil\nOdell Timber Ltd / A: asks Yours sincerely|Jonas Weil|Odell Timber Ltd / A: not Yours sincerely / A: all / A: stands Yours sincerely\nPERSON_1\nORG_2
+## a line with no capital has no question, and an address is one
+A@1: doc Jonas\nyour roofer\n12 Elm Street\nBarrow Town / A: detect Jonas\nyour roofer\n12 Elm Street\nBarrow Town / A: not Jonas\nyour roofer\n12 Elm Street\nBarrow Town / A: asks Jonas|12 Elm Street\nBarrow Town
+## a double name over two lines is one name
+A@1: doc Ann Smith-\nJones / A: detect Ann Smith-\nJones / A: not Ann Smith-\nJones / A: asks
+## Not a name inside a sentence says it of all the words
+A@1: doc We met Halvard\nRoofing Ltd today. / A: detect Halvard\nRoofing Ltd=org / A: not Halvard\nRoofing Ltd / A: asks
+## a limited partnership is a firm with its form
+A@1: doc Jürgen Weil\nBäckerei Lorenz GmbH & Co. KG\n\nBye now. / A: detect Jürgen Weil\nBäckerei Lorenz GmbH & Co. KG=org / A: asks Jürgen Weil|Bäckerei Lorenz GmbH & Co. KG / A: all / A: stands PERSON_1\nORG_2\n\nBye now.
+## also with Ltd and without the dot
+A@1: doc Jürgen Weil\nBäckerei Lorenz Ltd & Co KG\n\nBye now. / A: detect Jürgen Weil\nBäckerei Lorenz Ltd & Co KG=org / A: asks Jürgen Weil|Bäckerei Lorenz Ltd & Co KG
+## but Penrow & Co is all a name
+A@1: doc Jürgen Weil\nPenrow & Co\n\nBye now. / A: detect Jürgen Weil\nPenrow & Co=org / A: asks Jürgen Weil\nPenrow & Co
+## and is known without the form elsewhere
+A@1: doc Wir sind Bäckerei Lorenz GmbH & Co. KG. / B@1: doc Bei Bäckerei Lorenz war es. / A: detect Bäckerei Lorenz GmbH & Co. KG=org / A: all / B: asks Bäckerei Lorenz
+## Not a name for a GmbH says nothing of the GmbH & Co. KG
+A@1: doc Lorenz Bau GmbH & Co. KG paid. / B@1: doc Lorenz Bau GmbH & Co. KG paid. / A: detect Lorenz Bau GmbH=org / A: not Lorenz Bau GmbH / B: detect Lorenz Bau GmbH & Co. KG=org / B: all / A: asks Lorenz Bau GmbH & Co. KG
+## Black-Wood is somebody else in another letter, too
+A@1: doc Paid by Ann Black-\nwood yesterday.\nWitness: Ann Blackwood. / B@1: doc Solicitor: Ann Black-Wood.\nWe contacted Black-Wood today. / A: scan Ann Black-\nwood|Ann Blackwood / A: all / B: scan Ann Black-Wood|Black-Wood#1 / B: all / B: stands Solicitor: PERSON_2.\nWe contacted PERSON_2 today.
+## and has the surname alone
+A@1: doc Paid by Ann Ander-\nson-Smith yesterday.\nWitness: Ann Ander-Son-Smith.\nSolicitor: Ann Anderson-Smith.\nWe contacted Anderson-Smith today. / A: scan Ann Ander-\nson-Smith|Ann Ander-Son-Smith|Ann Anderson-Smith|Anderson-Smith#1 / A: all / A: stands Paid by PERSON_1 yesterday.\nWitness: PERSON_1.\nSolicitor: PERSON_2.\nWe contacted PERSON_2 today.
+## a line answered before Not a name on all of them keeps its answer
+B@1: doc Jonas\nHalvard Roofing Ltd / A@1: doc Jonas\nHalvard Roofing Ltd / A: detect Halvard Roofing Ltd / A: not Halvard Roofing Ltd / B: detect Jonas\nHalvard Roofing Ltd=org / B: all / A: not Jonas\nHalvard Roofing Ltd / A: asks Jonas
+## Ltd that a word always hidden leaves is no name
+A@1: doc Jonas Weil\nNorthstar Ltd / A: detect Jonas Weil\nNorthstar Ltd=org|Northstar=always / A: asks Jonas Weil|Northstar
+## a name with its titles in the line above is one name
+A@1: doc Prof. Dr.\nAnna Schmidt / A: detect Prof. Dr.\nAnna Schmidt / A: not Prof. Dr.\nAnna Schmidt / A: asks
+## and so is a firm with its form there
+A@1: doc ООО\n«Кедр»\n\nДобрый день / A: detect ООО\n«Кедр»=org / A: not ООО\n«Кедр» / A: asks
+## a bar in a paragraph with a line break is no cell, either
+A@1: doc Supplier | North<br>Star Trading Ltd / A: detect North<br>Star Trading Ltd=org / A: not North<br>Star Trading Ltd / A: asks
+## a line asked about after Not a name keeps its closing quote mark
+A@1: doc С уважением\nЛидия\nООО «Северный двор»\n\nПока / A: detect Лидия\nООО «Северный двор»=org / A: not Лидия\nООО «Северный двор» / A: asks Лидия|ООО «Северный двор» / A: all / A: stands С уважением\nPERSON_1\nORG_2\n\nПока
+## and an English one
+A@1: doc Regards\nLydia\nLtd “Northern Yard”\n\nBye / A: detect Lydia\nLtd “Northern Yard”=org / A: not Lydia\nLtd “Northern Yard” / A: asks Lydia|Ltd “Northern Yard” / A: all / A: stands Regards\nPERSON_1\nORG_2\n\nBye
+## and its opening one
+A@1: doc Regards\nLydia\n"Northern Yard" Ltd\n\nBye / A: detect Lydia\n"Northern Yard" Ltd=org / A: not Lydia\n"Northern Yard" Ltd / A: asks Lydia|"Northern Yard" Ltd / A: all / A: stands Regards\nPERSON_1\nORG_2\n\nBye
+## a line that ends in a hyphen inside a name is one with the next
+A@1: doc Peter Roberts\nAnn Smith-\nJones\n\nAnn Smith-Jones came. / A: detect Peter Roberts\nAnn Smith-\nJones / A: asks Peter Roberts|Ann Smith-\nJones|Ann Smith-Jones
+A: all / A: stands PERSON_1\nPERSON_2\n\nPERSON_2 came.
+B@2: doc Peter Roberts\nAnn Smith-\nJones / B: detect Peter Roberts\nAnn Smith- / B: asks Peter Roberts|Ann Smith-\nJones
+## also where the next line goes on with a small letter
+A@1: doc Peter Roberts\nAnn Black-\nwood\n\nAnn Blackwood came. / A: detect Peter Roberts\nAnn Black-\nwood / A: all / A: stands PERSON_1\nPERSON_2\n\nPERSON_2 came.
+B@2: doc Peter Roberts\nAnn Barrow-\nin-Furness / B: detect Peter Roberts\nAnn Barrow-\nin-Furness / B: asks Peter Roberts|Ann Barrow-\nin-Furness
+## in the first line, in both, and over three lines
+A@1: doc Peter Hart-\nRoberts\nAnn Smith / A: detect Peter Hart-\nRoberts\nAnn Smith / A: asks Peter Hart-\nRoberts|Ann Smith
+B@2: doc Peter Hart-\nRoberts\nAnn Smith-\nJones / B: detect Peter Hart-\nRoberts\nAnn Smith-\nJones / B: asks Peter Hart-\nRoberts|Ann Smith-\nJones
+C@3: doc Peter Roberts\nAnn Smith-\nJones-\nMoss / C: detect Peter Roberts\nAnn Smith-\nJones-\nMoss / C: asks Peter Roberts|Ann Smith-\nJones-\nMoss
+## in a firm's line and in a quoted mail
+A@1: doc Peter Roberts\nHalvard-\nRoofing Ltd / A: detect Peter Roberts\nHalvard-\nRoofing Ltd=org / A: asks Peter Roberts|Halvard-\nRoofing Ltd
+B@2: doc > Peter Roberts\n> Ann Smith-\n> Jones / B: detect Peter Roberts\n> Ann Smith-\n> Jones / B: asks Peter Roberts|Ann Smith-\n> Jones
+## but a name of one line and its hyphen stays one, and the next item of a list is its own
+A@1: doc Ann Smith-\nJones / A: detect Ann Smith-\nJones / A: asks Ann Smith-\nJones
+B@2: doc - Peter Roberts\n- Ann Smith-\n- Jones / B: detect Peter Roberts\n- Ann Smith-\n- Jones / B: asks Peter Roberts|Ann Smith|Jones
+## Not a name on such lines asks about each
+A@1: doc Peter Roberts\nAnn Smith-\nJones / A: mark Peter Roberts\nAnn Smith-\nJones / A: not Peter Roberts\nAnn Smith-\nJones / A: asks Peter Roberts|Ann Smith-\nJones
+## a number with its hyphen at the line end is one line, too, after Not a name
+A@1: doc AB-\n12\nПетров / A: detect AB-\n12\nПетров=org / A: not AB-\n12\nПетров / A: asks AB-\n12|Петров
+B@2: doc Петров\nAB-\n12 / B: detect Петров\nAB-\n12 / B: not Петров\nAB-\n12 / B: asks Петров|AB-\n12
+C@3: doc > Петров\n> AB-\n> 12 / C: detect Петров\n> AB-\n> 12 / C: not Петров\n> AB-\n> 12 / C: asks Петров|AB-\n> 12
+## and in a find line by line
+A@1: doc Peter Roberts\n4510-\n123456 / A: detect Peter Roberts\n4510-\n123456 / A: asks Peter Roberts|4510-\n123456
+B@2: doc > Peter Roberts\n> 4510-\n> 123456 / B: detect Peter Roberts\n> 4510-\n> 123456 / B: asks Peter Roberts|4510-\n> 123456
+C@3: doc Peter Roberts\nHalvard-\n12 Roofing Ltd / C: detect Peter Roberts\nHalvard-\n12 Roofing Ltd=org / C: asks Peter Roberts|Halvard-\n12 Roofing Ltd
+## but a dash at the line end joins nothing
+A@1: doc Peter Roberts -\nAnn Smith / A: detect Peter Roberts -\nAnn Smith / A: asks Peter Roberts|Ann Smith
+B@2: doc Peter Roberts -\nAnn Smith / B: mark Peter Roberts -\nAnn Smith / B: not Peter Roberts -\nAnn Smith / B: asks Peter Roberts|Ann Smith
+## "Ms Lee" is not the "Mr Lee" that the user made a firm
+B@1: doc Mr Lee rang. / C@1: doc Ms Lee paid. / D@1: doc Mr Lee left. / B: scan Lee / C: scan Lee / D: scan Lee / B: org Lee#0 / B: all / C: all / D: all
+C: stands Ms PERSON_2 paid. / D: stands Mr ORG_1 left.
+## Not a name on "Ann Smith-Jones" says nothing of Ann Smith
+A@1: doc Signed by Ann Smith-Jones today. Ann Smith ran. / A: scan Ann Smith / A: all / A: not Ann Smith-Jones / A: asks Ann|Smith-Jones
+B@2: doc Signed by Ann Smith-owned today. Ann Smith ran. / B: scan Ann Smith / B: not Ann Smith / B: asks
+## a value that says itself what it is counts beside an alias, too
+A@1: doc So C Bob ann.lee@x.invalid now. / A: scan Bob / A: all / A: over C |C / A: over  ann|ann / A: detect C§ann.lee@x.invalid / A: asks ann.lee@x.invalid
+B@2: doc So ann.lee@x.invalid Bob C now. / B: scan Bob / B: all / B: over invalid |invalid / B: over  C|C / B: detect ann.lee@x.invalid§C / B: asks ann.lee@x.invalid
+## a phone number beside an alias
+A@1: doc So C Bob +442079460958 now. / A: scan Bob / A: all / A: over C |C / A: over  +44|+44 / A: detect C§+442079460958=phone / A: asks +442079460958
+B@2: doc So +442079460958 Bob C now. / B: scan Bob / B: all / B: over 958 |958 / B: over  C|C / B: detect +442079460958§C=phone / B: asks +442079460958
+## a bank number beside an alias
+A@1: doc So C Bob DE89370400440532013000 now. / A: scan Bob / A: all / A: over C |C / A: over  DE|DE / A: detect C§DE89370400440532013000=bank / A: asks DE89370400440532013000
+B@2: doc So DE89370400440532013000 Bob C now. / B: scan Bob / B: all / B: over 000 |000 / B: over  C|C / B: detect DE89370400440532013000§C=bank / B: asks DE89370400440532013000
+## an identity number beside an alias
+A@1: doc So C Bob AB1234567 now. / A: scan Bob / A: all / A: over C |C / A: over  AB|AB / A: detect C§AB1234567=id / A: asks AB1234567
+B@2: doc So AB1234567 Bob C now. / B: scan Bob / B: all / B: over 567 |567 / B: over  C|C / B: detect AB1234567§C=id / B: asks AB1234567
+## but the halves of a number on both sides of one are no find
+A@1: doc So 4420 Bob 7946 now. / A: scan Bob / A: all / A: detect 4420 § 7946=phone / A: asks

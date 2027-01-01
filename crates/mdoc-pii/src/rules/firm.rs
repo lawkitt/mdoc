@@ -54,27 +54,58 @@ fn pieces(text: &str) -> (Vec<Range<usize>>, Vec<String>) {
     (at, words)
 }
 
+/// Which of the `words` of `read`, at `at`, are left without its forms.
+fn bare(read: &str, at: &[Range<usize>], words: &[String]) -> (Range<usize>, Forms) {
+    let (mut from, mut to) = (0, words.len());
+    let mut forms = Forms::new();
+    if let Some(form) = limited_partnership(read, at, words) {
+        forms.insert(form);
+        to -= 2;
+    }
+    while let Some((form, n)) = form_at(&words[from..to], true) {
+        // "Penrow & Co" is all a name.
+        let before = (to - n).checked_sub(1).map(|k| at[k].end).unwrap_or(0);
+        let joined = read[before..at[to - n].start].contains('&')
+            || (to - n).checked_sub(1).is_some_and(|k| words[k] == "and");
+        if joined {
+            break;
+        }
+        forms.insert(form);
+        to -= n;
+    }
+    while let Some((form, n)) = form_at(&words[from..to], false) {
+        forms.insert(form);
+        from += n;
+    }
+    (from..to, forms)
+}
+
+/// The "Co. KG" at the end of "Lorenz GmbH & Co. KG", as one more form.
+fn limited_partnership(read: &str, at: &[Range<usize>], words: &[String]) -> Option<usize> {
+    let to = words.len().checked_sub(2).filter(|to| *to > 0)?;
+    let tail = words[to].eq_ignore_ascii_case("co") && words[to + 1] == "KG";
+    let joined = read[at[to - 1].end..at[to].start].trim() == "&";
+    (tail && joined && form_at(&words[..to], true).is_some()).then_some(usize::MAX)
+}
+
+/// Whether `text` is a firm's name with its legal form.
+pub(super) fn has_form(text: &str) -> bool {
+    let (at, words) = pieces(text);
+    let (left, forms) = bare(text, &at, &words);
+    !left.is_empty() && !forms.is_empty()
+}
+
 impl Words {
     /// The firm that these words name; none if they are only forms.
     pub(super) fn firm(&self) -> Option<Firm> {
         let (at, words) = pieces(&self.read);
-        let (mut from, mut to) = (0, words.len());
-        let mut forms = Forms::new();
-        while let Some((form, n)) = form_at(&words[from..to], true) {
-            // "Penrow & Co" is all a name.
-            let before = (to - n).checked_sub(1).map(|k| at[k].end).unwrap_or(0);
-            let joined = self.read[before..at[to - n].start].contains('&')
-                || (to - n).checked_sub(1).is_some_and(|k| words[k] == "and");
-            if joined {
-                break;
-            }
-            forms.insert(form);
-            to -= n;
-        }
-        while let Some((form, n)) = form_at(&words[from..to], false) {
-            forms.insert(form);
-            from += n;
-        }
+        let (
+            Range {
+                start: from,
+                end: to,
+            },
+            forms,
+        ) = bare(&self.read, &at, &words);
         let counts = |word: &&String| {
             let article = ["the", "a", "an"].contains(&word.to_lowercase().as_str());
             !article && word.contains(char::is_alphabetic)
@@ -97,9 +128,11 @@ pub(super) fn one_firm(a: &Words, b: &Words) -> bool {
     (a.forms == b.forms || without) && !(without && a.lone) && a.same(&b)
 }
 
-/// Whether both name one firm, whatever their forms are.
+/// Whether both name one firm, one of them perhaps without its form, also by one
+/// word: "Lorenz GmbH" is not "Lorenz GmbH & Co. KG".
 pub(super) fn same_words(a: &Words, b: &Words) -> bool {
-    matches!((a.firm(), b.firm()), (Some(a), Some(b)) if a.same(&b))
+    let forms = |a: &Firm, b: &Firm| a.forms == b.forms || a.forms.is_empty() || b.forms.is_empty();
+    matches!((a.firm(), b.firm()), (Some(a), Some(b)) if forms(&a, &b) && a.same(&b))
 }
 
 /// What the firms among `known` are called without their forms, where that is
@@ -136,8 +169,12 @@ pub(super) fn is_form(text: &str) -> bool {
 
 /// Whether `text` is a legal form and nothing else: "Ltd".
 pub(super) fn only_form(text: &str) -> bool {
-    let (_, words) = pieces(text);
-    form_at(&words, false).is_some_and(|(_, n)| n == words.len())
+    let (at, words) = pieces(text);
+    let own = match limited_partnership(text, &at, &words) {
+        Some(_) => words.len() - 2,
+        None => words.len(),
+    };
+    form_at(&words, false).is_some_and(|(_, n)| n == own)
 }
 
 /// The known firm at `range` of `text` with the forms beside it: "Elm Row" of

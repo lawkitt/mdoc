@@ -764,10 +764,14 @@ fn both(world: &mut World, app: &mut App, step: &str) -> Result<Both, String> {
             let mine = |(_, reply): &(_, Reply)| reply.answers.as_deref() == Some(letter);
             let last = world.replies.iter().rposition(mine).unwrap_or_default();
             let reply = &mut app.replies[last];
-            // Also where a "_" stands before it, as in "_PERSON_1_".
-            let text = reply.text();
-            let mut all = text.match_indices(one).map(|(at, _)| at..at + one.len());
-            let at = all.find(|at| !text[at.end..].starts_with(char::is_alphanumeric));
+            // Where the rules told it: it may stand inside another's alias, as
+            // in "CONTACT_PERSON_1", or beside a "_".
+            let names = &world.replies[last].1.state.names;
+            let mut all = reply
+                .text()
+                .match_indices(one)
+                .map(|(at, _)| at..at + one.len());
+            let at = all.find(|at| names.iter().any(|read| read.at == *at));
             let told = reply.tell(&app.vault, at.unwrap_or_default(), b.unwrap_or_default());
             told.map_err(|error| Why::from(error).into())
         }

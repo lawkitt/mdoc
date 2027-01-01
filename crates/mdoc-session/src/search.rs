@@ -380,6 +380,13 @@ fn read(text: &str) -> Result<Slots, String> {
     slots.map(|slot| name_in(&slot).map(|_| slot)).collect()
 }
 
+/// Which reply of the sequence `reply` is.
+fn tag_of(reply: &str) -> Result<usize, String> {
+    let tag = (reply.strip_prefix("Reply ")).and_then(|rest| rest.split(' ').next());
+    tag.and_then(|tag| tag.parse().ok())
+        .ok_or_else(|| format!("no reply of the sequence: {reply:?}"))
+}
+
 /// A reply as the sequence wrote it: the text of its document then, its
 /// aliases with it.
 struct Pasted {
@@ -399,8 +406,8 @@ struct Written {
     /// number seen by then; those of the clipboard with the Project whose
     /// names replaced them, which keeps them when the document leaves.
     sent: BTreeMap<(Option<String>, String), BTreeMap<usize, Number>>,
-    /// The aliases that a copy of it held with their places, and those that one
-    /// held without, as the clipboard does.
+    /// The aliases that a copy of it held with places that stand, and those
+    /// that one held without, as the clipboard does, or with one gone since.
     held: [BTreeSet<String>; 2],
     /// Its slots whose name was forgotten.
     forgotten: BTreeSet<usize>,
@@ -421,6 +428,24 @@ enum Reads {
 }
 
 impl Written {
+    /// Where one of its names stands again in `slots`, the place of its alias
+    /// is gone. The number says whom it meant there, as on the clipboard
+    /// (#2170, decision 18).
+    fn undone(&mut self, slots: &Slots) {
+        for ((_, alias), people) in &self.sent {
+            let at = slots.iter().zip(self.names);
+            let at = at.filter(|(_, one)| people.contains_key(one));
+            let (there, gone): (Vec<_>, Vec<_>) =
+                at.partition(|(slot, _)| number_of(slot).is_some());
+            if !gone.is_empty() && self.held[0].contains(alias) {
+                self.held[1].insert(alias.clone());
+                if there.is_empty() {
+                    self.held[0].remove(alias);
+                }
+            }
+        }
+    }
+
     /// Whom `alias` stood for in its copies, else in those by the names of
     /// `project`.
     fn stood(&self, alias: &str, project: &Option<String>) -> Option<&BTreeMap<usize, Number>> {
@@ -449,9 +474,13 @@ impl Written {
             .map_or(number_of(alias), |(number, _)| *number);
         let is_one = one.is_some() && shown.iter().all(|(number, _)| *number == one);
         Some(
-            if people.len() > 1 && is_one && self.held[1].contains(alias) {
+            if people.len() > 1
+                && is_one
+                && self.held[1].contains(alias)
+                && !self.held[0].contains(alias)
+            {
                 // Without places, two numbers don't follow those who are made
-                // one at their places alone.
+                // one at their places alone. A copy that has them says it.
                 Reads::Unsaid
             } else if people.len() == 1 || is_one {
                 Reads::Somebody
@@ -879,17 +908,41 @@ impl<D: Driver> Run<'_, D> {
                 }
             }
         }
-        let members: Vec<_> = (self.beside(document).into_iter())
-            .map(|member| self.id(member).to_string())
+        let beside = self.beside(document);
+        let members: Vec<_> = (beside.iter())
+            .map(|member| self.id(*member).to_string())
             .collect();
-        for reply in self.app.vault().replies() {
+        let vault = self.app.vault();
+        for reply in vault.replies() {
             let here = match &reply.owner {
                 ReplyOwner::Project(id) => *id == project,
                 ReplyOwner::Document(id) => members.contains(id),
             };
-            if here {
-                let gone = all.iter().map(|number| (reply.id.clone(), *number));
-                self.world.gone.extend(gone);
+            if !here {
+                continue;
+            }
+            let (record, _) = vault.open_reply(&reply.id).map_err(|e| e.to_string())?;
+            let tag = tag_of(&record.markdown)?;
+            let answered = self.world.replies[tag].document;
+            let now = self.stored(answered)?;
+            for alias in &self.world.replies[tag].slots {
+                let Some(number) = number_of(alias) else {
+                    continue;
+                };
+                // Whoever has its places in the answered document by now, with
+                // these words, is the one it reads.
+                let mut there = match beside.contains(&answered) {
+                    true => {
+                        self.world.documents[answered].there(alias, &Some(project.clone()), &now)
+                    }
+                    false => BTreeSet::new(),
+                };
+                if there.is_empty() {
+                    there.insert(number);
+                }
+                if there.is_subset(&all) {
+                    self.world.gone.insert((reply.id.clone(), number));
+                }
             }
         }
         Ok(())
@@ -1072,6 +1125,7 @@ impl<D: Driver> Run<'_, D> {
         for document in 0..self.world.documents.len() {
             let shown = self.slots(document)?;
             let stored = self.stored(document)?;
+            self.world.documents[document].undone(&shown);
             for (what, slots) in [("the window", &shown), ("the record", &stored)] {
                 self.check_slots(what, document, slots)?;
             }
@@ -1119,10 +1173,7 @@ impl<D: Driver> Run<'_, D> {
         reply: &str,
         restored: &str,
     ) -> Result<(), String> {
-        let tag = (reply.strip_prefix("Reply ")).and_then(|rest| rest.split(' ').next());
-        let tag: usize = tag
-            .and_then(|tag| tag.parse().ok())
-            .ok_or_else(|| format!("no reply of the sequence: {reply:?}"))?;
+        let tag = tag_of(reply)?;
         let document = self.world.replies[tag].document;
         // It is read anew each time: as its document shows them, or as it is
         // stored. One to a document in a Project is the Project's, and once
