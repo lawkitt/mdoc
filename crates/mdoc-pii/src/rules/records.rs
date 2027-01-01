@@ -470,7 +470,7 @@ pub struct Used {
     pub words: Option<String>,
     pub by_hand: bool,
     /// They say something of other documents: no choice by hand, and no lone
-    /// word that may be half of a longer name, as none is after a title.
+    /// word that may be half of a longer name.
     pub teaches: bool,
     /// Whether the titles before the name here are a woman's; none without
     /// one, or with both kinds. Keeps mdoc from asking whether a Mr and a Mrs

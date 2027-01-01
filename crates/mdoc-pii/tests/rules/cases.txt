@@ -1,5 +1,5 @@
 The fixed cases of the names rebuild (#2170): 149 of the test model's 168, and
-728 on real words. `##` starts a case with an empty Vault, `--` goes on in the
+722 on real words. `##` starts a case with an empty Vault, `--` goes on in the
 one before. Steps stand in lines, or on one line with " / " between them;
 `world.rs` says what each does. `A@2` is a letter of Project 2,
 `A@0` an Unfiled one, `A` one of Project 1. `=` is what leaves, checked and recorded; `stands` the stored text.
@@ -2111,33 +2111,22 @@ A: doc Sam Grant paid. S. Morgan wrote. / A: scan Sam Grant|S. Morgan / A: all /
 B: doc Mr Sam Grant paid. Mrs S. Morgan wrote. Mrs Sarah Morgan arrived. Mrs Grant left. / B: scan Sam Grant|S. Morgan|Sarah Morgan|Grant#1 / B: all / B: stands Mr PERSON_1 paid. Mrs PERSON_3 wrote. Mrs PERSON_3 arrived. Mrs PERSON_4 left.
 ## initials with the other title are somebody else
 A: doc Mr S. Okafor wrote. / A: scan S. Okafor / A: all / B: doc Mrs Sarah Okafor arrived. Okafor left. / B: scan Sarah Okafor|Okafor#1 / B: all / B: stands Mrs PERSON_2 arrived. PERSON_3 left.
-## a title right before a lone word makes it a name by itself, whatever follows
-A: doc Give Ms Lee **Monday morning** off. / A: scan Lee / A: all / B: doc Mr Ann Lee came. Lee left. / B: scan Ann Lee|Lee#1 / B: all / B: stands Mr PERSON_2 came. PERSON_3 left.
-## also before a surname that wasn't replaced
-A: doc Ms Lee Parker paid. / A: scan Lee / A: all / B: doc Mr Ann Lee came. Lee left. / B: scan Ann Lee|Lee#1 / B: all / B: stands Mr PERSON_2 came. PERSON_3 left.
-## also a man's
-A: doc Mr Lee Parker paid. / A: scan Lee / A: all / B: doc Ms Ann Lee came. Lee left. / B: scan Ann Lee|Lee#1 / B: all / B: stands Ms PERSON_2 came. PERSON_3 left.
-## in Russian, too
-A: doc Это г-жа Кравец Понедельник. / A: scan Кравец / A: all / B: doc г-н Иван Кравец пришёл. Кравец ушёл. / B: scan Иван Кравец|Кравец#1 / B: all / B: stands г-н PERSON_2 пришёл. PERSON_3 ушёл.
-## in bold
-A: doc **Ms Lee** Parker paid. / A: scan Lee / A: all / B: doc Mr Ann Lee came. Lee left. / B: scan Ann Lee|Lee#1 / B: all / B: stands Mr PERSON_2 came. PERSON_3 left.
-## in a link
-A: doc Ms [Lee Parker](https://x.invalid) paid. / A: scan Lee / A: all / B: doc Mr Ann Lee came. Lee left. / B: scan Ann Lee|Lee#1 / B: all / B: stands Mr PERSON_2 came. PERSON_3 left.
-## over a line end
-A: doc Ask Ms\nLee Parker now. / A: scan Lee / A: all / B: doc Mr Ann Lee came. Lee left. / B: scan Ann Lee|Lee#1 / B: all / B: stands Mr PERSON_2 came. PERSON_3 left.
-## so the other title is somebody else
+## "Lee" of "Ms Lee Parker" may be half of a longer name, so a Mr Lee is somebody else
 A: doc Ms Lee Parker paid. / A: scan Lee / A: all / B: doc Mr Lee left. / B: scan Lee / B: all / B: stands Mr PERSON_2 left.
-## the word alone, with its question
-A: doc Ms Lee Parker paid. / A: scan Lee / A: all / B: doc Lee left. / B: scan Lee / B: asks Lee / B: all / B: stands PERSON_1 left.
-## but a full name with that surname is somebody new
+## and so is each full name with that surname
 A: doc Ms Lee Parker paid. / A: scan Lee / A: all / B: doc Ann Lee came. / B: scan Ann Lee / B: all / B: stands PERSON_2 came.
 C: doc Ms Mary Lee came. / C: scan Mary Lee / C: all / C: stands Ms PERSON_3 came. / D: doc Daniel Lee came. / D: scan Daniel Lee / D: all / D: stands PERSON_4 came.
-## and behind a first name it may still be half of a longer one
+## also behind a first name
 A: doc Ms Ann Lee paid. / A: scan Lee / A: all / B: doc Mr Lee left. / B: scan Lee / B: all / B: stands Mr PERSON_2 left.
-## as without a title
+## as a first name alone
 A: doc Daniel Hart paid. / A: scan Daniel / A: all / B: doc Daniel Weil came. / B: scan Daniel Weil / B: all / C: doc Daniel left. / C: scan Daniel / C: all / C: stands PERSON_3 left.
 ## a firm's surname says nothing of a person
 A: doc Mr Lee Partners Ltd paid. / A: scan Lee Partners Ltd=org / A: all / B: doc Ms Ann Lee came. Lee left. / B: scan Ann Lee|Lee#1 / B: all / B: stands Ms PERSON_2 came. PERSON_2 left.
+## two such halves stay two people when one letter moves in
+A: doc Ms Lee Parker signed. / A: scan Lee / A: all / B@0: doc Ms Lee Foster objected. / B: mark Lee / B: all / B: move 1 / B: stands Ms PERSON_2 Foster objected.
+A: fix Lee#0|Lee Parker / B: fix Lee#0|Lee Foster / A: stands Ms PERSON_1 signed. / B: stands Ms PERSON_2 objected.
+## also where the word stands alone there, too
+A: doc Ms Lee Parker signed. / A: scan Lee / A: all / B@0: doc Ms Lee Foster objected. Lee left. / B: mark Lee#0 / B: all / B: move 1 / B: stands Ms PERSON_2 Foster objected. PERSON_2 left.
 ## one answer about all of a firm is enough, whatever was replaced inside it before
 A: doc Elm Row LLP met Elm Row Limited. / A: scan Elm=org / A: all / A: scan Elm Row LLP=org|Elm Row Limited=org / A: replace Elm Row LLP / A: keep Elm Row Limited / A: asks / A: stands ORG_2 met ORG_1 Row Limited.
 ## also as Not a name, and Undo asks again

@@ -10,6 +10,3 @@
   about,** also with no space between them.
 - **"Ms Lee" doesn't get the alias of a firm in another letter.** Once "Mr Lee"
   there was called a firm, she got that firm's alias.
-- **A title counts also where a word with a capital follows the name.** After
-  "Ms Lee Monday morning" in one letter, a lone "Lee" in another that named
-  "Mr Ann Lee" got his alias.
