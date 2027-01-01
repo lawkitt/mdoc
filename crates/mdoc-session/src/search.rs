@@ -406,15 +406,30 @@ struct Written {
     /// number seen by then; those of the clipboard with the Project whose
     /// names replaced them, which keeps them when the document leaves.
     sent: BTreeMap<(Option<String>, String), BTreeMap<usize, Number>>,
-    /// The aliases that a copy of it held with places that stand, and those
-    /// that one held without, as the clipboard does, or with one gone since.
-    held: [BTreeSet<String>; 2],
+    /// The aliases that a copy of it held with their places.
+    placed: BTreeSet<String>,
+    /// Those that one held without, as the clipboard does, or with a place that
+    /// is gone since.
+    numbered: BTreeSet<String>,
+    /// Those of `placed` with no place left.
+    gone: BTreeSet<String>,
     /// Its slots whose name was forgotten.
     forgotten: BTreeSet<usize>,
 }
 
 /// A document, its Project and what stands in its slots now.
 type Shown<'a> = (&'a Written, &'a Option<String>, &'a Slots);
+
+/// What says whom an alias of a document's copies means (#2170, decision 18).
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum By {
+    /// Whoever is at its places now.
+    Places,
+    /// Its number: it left without places, or they are gone.
+    Number,
+    /// One copy's places and another's number: nobody where they are two.
+    Both,
+}
 
 /// What an alias of an answer reads.
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -428,20 +443,33 @@ enum Reads {
 }
 
 impl Written {
-    /// Where one of its names stands again in `slots`, the place of its alias
-    /// is gone. The number says whom it meant there, as on the clipboard
-    /// (#2170, decision 18).
-    fn undone(&mut self, slots: &Slots) {
+    /// What counts for `alias`. Every check of whom it means asks here.
+    fn by(&self, alias: &str) -> By {
+        let placed = self.placed.contains(alias) && !self.gone.contains(alias);
+        match (placed, self.numbered.contains(alias)) {
+            (true, false) => By::Places,
+            (true, true) => By::Both,
+            (false, _) => By::Number,
+        }
+    }
+
+    /// It shows `slots` now: the place of an alias is gone where its name
+    /// stands again. Shown again, it may be a new one, or back by a Redo.
+    fn shows(&mut self, slots: &Slots) {
         for ((_, alias), people) in &self.sent {
+            if !self.placed.contains(alias) {
+                continue;
+            }
             let at = slots.iter().zip(self.names);
             let at = at.filter(|(_, one)| people.contains_key(one));
-            let (there, gone): (Vec<_>, Vec<_>) =
-                at.partition(|(slot, _)| number_of(slot).is_some());
-            if !gone.is_empty() && self.held[0].contains(alias) {
-                self.held[1].insert(alias.clone());
-                if there.is_empty() {
-                    self.held[0].remove(alias);
-                }
+            let at: Vec<_> = at.map(|(slot, _)| slot).collect();
+            if at.iter().any(|slot| number_of(slot).is_none()) {
+                self.numbered.insert(alias.clone());
+            }
+            if at.iter().all(|slot| number_of(slot).is_none()) {
+                self.gone.insert(alias.clone());
+            } else if at.contains(&alias) {
+                self.gone.remove(alias);
             }
         }
     }
@@ -460,12 +488,11 @@ impl Written {
         let shown = slots.iter().zip(self.names);
         let shown = shown.filter_map(|(slot, who)| Some((number_of(slot), people.get(&who)?)));
         let shown: Vec<_> = shown.collect();
-        // The clipboard has no places: its number says whom it meant, and may
-        // be another one's than who is at the place of a copy.
+        // Only the app knows who is still one by their numbers, and whether the
+        // number is who is at the places.
         let moved = shown.iter().any(|(n, _)| *n != number_of(alias));
-        if people.len() > 1 && shown.is_empty()
-            || moved && self.held.iter().all(|held| held.contains(alias))
-        {
+        let by = self.by(alias);
+        if people.len() > 1 && (shown.is_empty() || by == By::Number) || moved && by == By::Both {
             return Some(Reads::Unsaid);
         }
         // Somebody else may be the kept one since.
@@ -473,46 +500,53 @@ impl Written {
             .first()
             .map_or(number_of(alias), |(number, _)| *number);
         let is_one = one.is_some() && shown.iter().all(|(number, _)| *number == one);
-        Some(
-            if people.len() > 1
-                && is_one
-                && self.held[1].contains(alias)
-                && !self.held[0].contains(alias)
-            {
-                // Without places, two numbers don't follow those who are made
-                // one at their places alone. A copy that has them says it.
-                Reads::Unsaid
-            } else if people.len() == 1 || is_one {
-                Reads::Somebody
-            } else if (shown.iter()).all(|(number, last)| number.is_some_and(|one| one <= **last)) {
-                Reads::Nobody
-            } else {
-                Reads::Unsaid
-            },
-        )
+        Some(if people.len() == 1 || is_one {
+            Reads::Somebody
+        } else if (shown.iter()).all(|(number, last)| number.is_some_and(|one| one <= **last)) {
+            Reads::Nobody
+        } else {
+            Reads::Unsaid
+        })
     }
 
     /// The numbers that are now where `alias` stood.
-    fn there(&self, alias: &str, project: &Option<String>, slots: &Slots) -> BTreeSet<Number> {
+    fn at(&self, alias: &str, project: &Option<String>, slots: &Slots) -> BTreeSet<Number> {
         let people = self.stood(alias, project);
         let slots = slots.iter().zip(self.names);
         let slots = slots.filter(|(_, one)| people.is_some_and(|people| people.contains_key(one)));
         slots.filter_map(|(slot, _)| number_of(slot)).collect()
     }
 
-    /// Whether `name` is somebody else than all who are where `alias` stood.
-    /// Not where one was replaced again since: after a merge and an Undo the
-    /// first numbers stay one, a known limit.
+    /// The numbers that `alias` means now; none where it never left.
+    fn there(&self, alias: &str, project: &Option<String>, slots: &Slots) -> BTreeSet<Number> {
+        let number = number_of(alias).filter(|_| self.stood(alias, project).is_some());
+        let mut there = match self.by(alias) {
+            By::Places => return self.at(alias, project, slots),
+            By::Number => BTreeSet::new(),
+            By::Both => self.at(alias, project, slots),
+        };
+        there.extend(number);
+        there
+    }
+
+    /// Whether `name` is somebody else than all whom `alias` may mean: who are
+    /// where it stood, and where its number counts, that one. Not where one was
+    /// replaced again since: after a merge and an Undo the first numbers stay
+    /// one, a known limit.
     fn is_else(&self, name: usize, alias: &str, project: &Option<String>, slots: &Slots) -> bool {
         let Some(people) = self.stood(alias, project) else {
             return false;
         };
-        let there = self.there(alias, project, slots);
+        let mut there = self.at(alias, project, slots);
         let his = slots.iter().zip(self.names).filter(|(_, one)| *one == name);
         let his: BTreeSet<_> = his.filter_map(|(slot, _)| number_of(slot)).collect();
         let last = people.values().min();
         let since = there.iter().chain(&his).any(|number| Some(number) > last);
-        !since && !there.is_empty() && !his.is_empty() && there.is_disjoint(&his)
+        if there.is_empty() {
+            return false;
+        }
+        there.extend(self.there(alias, project, slots));
+        !since && !his.is_empty() && there.is_disjoint(&his)
     }
 }
 
@@ -929,8 +963,8 @@ impl<D: Driver> Run<'_, D> {
                 let Some(number) = number_of(alias) else {
                     continue;
                 };
-                // Whoever has its places in the answered document by now, with
-                // these words, is the one it reads.
+                // Whom it means in the answered document by now, with these
+                // words, is the one it reads.
                 let mut there = match beside.contains(&answered) {
                     true => {
                         self.world.documents[answered].there(alias, &Some(project.clone()), &now)
@@ -1038,14 +1072,20 @@ impl<D: Driver> Run<'_, D> {
         self.check_slots("a copy", document, copied)?;
         let last = (self.world.whose.last_key_value()).map_or(0, |(number, _)| *number);
         let Written {
-            names, sent, held, ..
+            names,
+            sent,
+            placed,
+            numbered,
+            ..
         } = &mut self.world.documents[document];
         for (at, (alias, name)) in copied.iter().zip(names).enumerate() {
             if number_of(alias).is_some() {
                 let stood = sent.entry((project.clone(), alias.clone())).or_default();
                 stood.insert(*name, last);
-                let placed = stored.is_some_and(|stored| stored[at] == *alias);
-                held[usize::from(!placed)].insert(alias.clone());
+                match stored.is_some_and(|stored| stored[at] == *alias) {
+                    true => placed.insert(alias.clone()),
+                    false => numbered.insert(alias.clone()),
+                };
             }
         }
         Ok(())
@@ -1125,7 +1165,7 @@ impl<D: Driver> Run<'_, D> {
         for document in 0..self.world.documents.len() {
             let shown = self.slots(document)?;
             let stored = self.stored(document)?;
-            self.world.documents[document].undone(&shown);
+            self.world.documents[document].shows(&shown);
             for (what, slots) in [("the window", &shown), ("the record", &stored)] {
                 self.check_slots(what, document, slots)?;
             }
@@ -1360,7 +1400,9 @@ pub fn run_in<L: Launcher>(
                     id: app.open_file(&path),
                     names,
                     sent: BTreeMap::new(),
-                    held: Default::default(),
+                    placed: BTreeSet::new(),
+                    numbered: BTreeSet::new(),
+                    gone: BTreeSet::new(),
                     forgotten: BTreeSet::new(),
                 });
             }

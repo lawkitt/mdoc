@@ -1,0 +1,4 @@
+# Two are one alias on the clipboard. Later one of them gets another alias and is
+# forgotten under that: the clipboard's number still reads the other. The search
+# took that for a fault.
+(7240000973, &[op(Mark, 2, 0, true), op(Mark, 2, 1, true), op(Apply, 2, 0, true), op(Merge, 2, 0, true), op(ReplaceClipboard, 2, 0, true), op(Rename, 2, 8, true), op(Undo, 2, 0, true), op(MoveNew, 2, 0, true), op(Mark, 2, 0, true), op(Cancel, 2, 0, true), op(Apply, 2, 0, true), op(Forget, 2, 0, true), ])
