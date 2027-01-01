@@ -4764,8 +4764,20 @@ fn goes_over_lines(world: &mut World, letter: &str) -> Result<(), String> {
         if !name(one) || !name(other) || mixed(one) || mixed(other) {
             continue;
         }
-        let first = at - one.len()..at;
-        let second = start..start + other.len();
+        // An alias that goes over the hyphen, as of the find "So AB-12-", leaves
+        // the other word alone, and one inside a word is no part of it: "Bob" of
+        // "SmithBob-\nBob", where Smith has an alias.
+        if edges.contains(&(at + 1, true)) {
+            continue;
+        }
+        let inside = |ends: bool, word: Range<usize>| {
+            let edge =
+                move |(edge, is_end): &&(usize, bool)| *is_end == ends && word.contains(edge);
+            edges.iter().filter(edge).map(|(edge, _)| *edge)
+        };
+        let (from, to) = (at - one.len(), start + other.len());
+        let first = inside(true, from..at).max().unwrap_or(from)..at;
+        let second = start..inside(false, start..to).min().unwrap_or(to);
         let (one, other) = (over(&first), over(&second));
         // Each of them may have an answer of its own.
         let halves = match (&one, &other) {

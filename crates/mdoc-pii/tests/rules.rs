@@ -246,6 +246,11 @@ fn what_is_right_is_no_broken_rule() {
         // "Аннах" was called no name, a form of the "Анна" who stays.
         "A@2: doc - Орлов С В\\n- Смирнова Анна and Смирнова Анна / A: detect В\\n- Смирнова \
          / A: after Анна|x / A: all / A: not Смирнова Аннаx#0",
+        // The alias goes over the hyphen, or stands right at the word.
+        "A@1: doc So AB-12 met. / A: detect AB-12=case / A: all / A: over  met.|-\\nBo left. \
+         / A: scan So AB-12- / A: all",
+        "A@2: doc So Smith met. / A: detect Smith / A: all / A: over  met.|-\\nBob left. \
+         / A: after mith|Bob / A: detect So §Bob",
         // The user's answer about "Smith" is in the copied sentence, too.
         "A@2: doc So Smith met. Ann paid. / A: detect Smith / A: all / A: over So |So 12345-\\n \
          / A: scan 12345 / A: not Smith#0 / A: double Smith#0 / A: detect Ann",
@@ -361,6 +366,9 @@ fn a_missing_question_is_a_broken_rule() {
         "A@1: doc He met Petrov-\\nVodkin today. / A: detect Petrov-\\nVodkin",
         "A@1: doc Ann Vodkin paid. / B@1: doc He met Petrov-\\nVodkin today. \
          / A: scan Ann Vodkin / A: all / B: detect Petrov-\\nVodkin",
+        // Also with an alias before it in the letter.
+        "A@1: doc So Smith met Petrov-\\nVodkin. / A: scan Smith / A: all \
+         / A: detect Petrov-\\nVodkin",
         // Nor does an answer to the same word at another place part it.
         "A@1: doc Vodkin paid. He met Petrov-\\nVodkin today. / A: scan Vodkin \
          / A: keep-one Vodkin#0 / A: detect Petrov-\\nVodkin",
