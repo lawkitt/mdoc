@@ -1,0 +1,4 @@
+# A reply is pasted to a document, which then goes elsewhere. That document still says
+# who the alias is; the check asked the ones that had stayed.
+# The search took that for a fault.
+(7710000744, &[op(Scan, 1, 0, true), op(Apply, 1, 0, true), op(Scan, 2, 0, true), op(Apply, 2, 0, true), op(MoveNew, 0, 0, true), op(Move, 1, 1, true), op(Move, 2, 1, true), op(CopyOut, 2, 0, true), op(PasteReply, 2, 0, true), op(Merge, 1, 0, true), op(CopyOut, 1, 0, true), op(Undo, 1, 0, true), op(Move, 2, 0, true), ])

@@ -1,0 +1,4 @@
+# On arrival an alias meant two people beside other documents, and mdoc waits for the
+# user to say who. One of the documents leaves, and the check wanted a name at once.
+# The search took that for a fault.
+(7710001035, &[op(Mark, 0, 1, true), op(Apply, 0, 0, true), op(MoveNew, 0, 0, true), op(Move, 2, 1, true), op(Scan, 2, 0, true), op(ReplaceAndCopy, 2, 0, true), op(Merge, 2, 3, true), op(ReplaceClipboard, 0, 0, true), op(PasteReply, 0, 0, true), op(MoveNew, 2, 0, true), ])
