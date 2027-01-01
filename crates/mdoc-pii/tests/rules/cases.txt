@@ -1,5 +1,5 @@
 The fixed cases of the names rebuild (#2170): 149 of the test model's 168, and
-770 on real words. `##` starts a case with an empty Vault, `--` goes on in the
+774 on real words. `##` starts a case with an empty Vault, `--` goes on in the
 one before. Steps stand in lines, or on one line with " / " between them;
 `world.rs` says what each does. `A@2` is a letter of Project 2,
 `A@0` an Unfiled one, `A` one of Project 1. `=` is what leaves, checked and recorded; `stands` the stored text.
@@ -2518,3 +2518,24 @@ A@1: doc I met Daniel Hart. / A: detect Daniel Hart / A: after Daniel| Reed Nora
 A@1: doc We hired Acme MS. / A: detect Acme MS=org / A: after Acme| instead of / A: asks Acme|MS / A: all / A: = We hired ORG_1 instead of ORG_2.
 ## a comma typed in a name doesn't make two of it
 A@1: doc I met Hart Daniel. Nora Hart left. / A: detect Hart Daniel|Nora Hart / A: after Hart|, / A: asks Hart, Daniel|Nora Hart / A: all / A: = I met PERSON_1. PERSON_2 left. / A: save PERSON_1 agreed. / A: saved Hart, Daniel agreed.
+A@1: doc He lives at 12 Elm Row, Leeds. / A: scan 12 Elm Row, Leeds / A: after Row|, Flat 3 / A: asks 12 Elm Row, Flat 3, Leeds / A: after Row|. Bob Hart is in / A: scan Bob Hart / A: asks 12 Elm Row|Bob Hart|Flat 3, Leeds / A: all / A: = He lives at ADDRESS_1. PERSON_2 is in, ADDRESS_3.
+## a question that only another question asks about stays when that one has its answer (#2275)
+A@0: doc *Maya* Hart wrote to Maya Hart. / A: detect Maya / A: asks *Maya* Hart|Maya Hart / A: keep-one Maya Hart / A: asks *Maya* Hart / A: all
+A: = PERSON_1 wrote to Maya Hart. / A: save PERSON_1 agreed. / A: saved Maya Hart agreed. / A: move 1 / A: asks Maya Hart / A: refused / A: all
+A: = PERSON_1 wrote to PERSON_1.
+## so it does for one over a word that a wrong find took (21056001745)
+A@1: doc Paid by Daniel‎and Daniel\nHart. Miss Daniel Hart too. The office Daniel Hart paid. / A: mark office=org / A: fix office|office Daniel / A: keep office Daniel
+A: mark office / A: detect Daniel / A: not-one Daniel Hart#0 / A: asks Daniel‎and Daniel|Hart|office|Daniel Hart / A: refused / A: all
+A: stands Paid by PERSON_1\nPERSON_2. Miss Daniel Hart too. The PERSON_3 PERSON_4 paid. / A: move 0 / A: asks Daniel|Hart / A: refused / A: keep Daniel / A: asks Hart
+A: keep-one Hart#1 / A: asks / A: = Paid by PERSON_1\nPERSON_2. Miss Daniel Hart too. The PERSON_3 PERSON_4 paid. / A: save PERSON_4 agreed. / A: saved Daniel Hart agreed.
+## and after Not a name for the wrong find (1643016834)
+B@0: doc Then Elmstead Ltd came. *Maya* Hart wrote to Maya Hart. / B: type The office Maya Hart paid. / B: scan office=org / B: fix office|office Maya / B: not office Maya
+B: mark office / B: detect Maya / B: keep-one Maya Hart#0 / B: asks *Maya* Hart|office|Maya Hart / B: refused / B: all
+B: = Then Elmstead Ltd came. PERSON_1 wrote to Maya Hart. The PERSON_2 PERSON_1 paid. / B: save PERSON_1 agreed. / B: saved Maya Hart agreed. / B: move 1 / B: asks Maya Hart
+B: refused / B: all / B: = Then Elmstead Ltd came. PERSON_1 wrote to PERSON_1. The PERSON_2 PERSON_1 paid.
+## and after one over the end of an italic name (1688002290)
+A@2: doc Paid by Lee‎and Александру Петрову. Miss ANN LEE too. _Ann Lee_‎and.
+B@1: doc Bitte teilen Sie Ann Smith-Jones einen Termin mit. Haben Sie Lee gesehen? Le 4 juin Bob kam. / A: move 1 / B: detect Ann / A: keep-one Ann Lee#0 / A: move 0
+A: replace-one Ann#0 / A: not Lee‎and Александру / A: asks ANN LEE|Lee_‎and / A: refused / A: all
+A: stands Paid by Lee‎and Александру Петрову. Miss PERSON_2 too. _PERSON_1 PERSON_3. / A: keep Lee‎and / A: asks Lee / A: keep Lee / A: asks
+A: = Paid by Lee‎and Александру Петрову. Miss PERSON_2 too. _PERSON_1 PERSON_3. / A: save PERSON_2 agreed. / A: saved ANN LEE agreed.
