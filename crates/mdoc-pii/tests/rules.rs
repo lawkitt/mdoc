@@ -321,6 +321,21 @@ fn what_is_right_is_no_broken_rule() {
         "A@1: doc > Peter Roberts,\\n> Bob\\n> 12 Harbour Street\\n\\nPeter Roberts left. \
          / B@1: doc So wrote Elm Ltd \"Mr Ann Lee has paid us all\" yesterday. Sabine Müller left. \
          / A: type Ms Ann Lee came. / A: scan Ann Lee / A: all / B: type Mr Lee rang.",
+        // So has the "Ann Lee" under a "Mr" in a quotation.
+        "A@1: doc Ms Ann Lee came. / B@1: doc > Mr\\n> Ann Lee left.\\n\\nThe end. \
+         / A: scan Ann Lee / A: all / B: type Mr Lee rang.",
+        // The "x" typed after an alias is no half of a name.
+        "A@2: doc So Smith met. / A: detect Smith / A: all / A: over So |So 12345-\\n \
+         / A: scan 12345 / A: all / A: after 45|x / A: ask Smith#0 / A: scan Smith met",
+        // "Петров" is no form of "Анны Петровой", so nothing new is known of him.
+        "B@0: doc Александр Петров met Александр Петров. / A@2: doc Анны Петровой left. \
+         / B: scan Александр Петров / B: not-one Александр Петров#1 \
+         / B: replace-one Александр Петров#0 / B: move 2 / A: scan Анны Петровой / A: all \
+         / B: copy",
+        // "Mr Daniel" has its answer, and "Hart" is asked about.
+        "A@0: doc Mr Daniel Hart paid. / A: scan Daniel Hart \
+         / A: fix Daniel Hart|Mr Daniel Hart / A: mark Hart / A: not Mr Daniel \
+         / A: scan Daniel Hart paid",
     ] {
         assert_eq!(search::play(&split(steps)), Ok(()), "{steps}");
     }
@@ -528,6 +543,14 @@ fn a_missing_question_is_a_broken_rule() {
             "has the other title than 1",
         ),
         (
+            "A@1: doc Ms Ann Lee came. / B@1: doc > Mr\\n> Ann Hart left.\\n\\nMr Lee rang. \
+             / A: scan Ann Lee / A: all / B: scan Lee"
+                .to_owned(),
+            "Lee",
+            1,
+            "has the other title than 1",
+        ),
+        (
             stones("Hart met Stone."),
             "Stone",
             2,
@@ -559,8 +582,22 @@ fn a_missing_question_is_a_broken_rule() {
     ));
     let is_seen = (said.as_ref()).is_err_and(|said| said.contains("an answer says \"Ann\""));
     assert!(is_seen, "{said:?}");
-    // What may stay where the user kept it: a case of that very name, and
-    // initials that are somebody else's.
+    // The half of a name typed after an alias, and a "Daniel" with no answer
+    // about the "Hart" after him.
+    let said = search::halved(&split(
+        "A@2: doc So 12345 met. / A: scan 12345 / A: all \
+         / A: after 45|Bob-\\nSmith / A: detect Bob-\\nSmith",
+    ));
+    let is_seen = (said.as_ref()).is_err_and(|said| said.contains("is parted"));
+    assert!(is_seen, "{said:?}");
+    let said = search::unasked(&split(
+        "A@0: doc Mr Daniel Hart paid. / A: mark Mr Daniel / A: not Mr Daniel \
+         / A: scan Daniel Hart paid",
+    ));
+    let is_seen = (said.as_ref()).is_err_and(|said| said.contains("is not asked about"));
+    assert!(is_seen, "{said:?}");
+    // What may stay where the user kept it: a case of that very name, initials
+    // that are somebody else's, and "Петров" beside a name that is only hers.
     for (steps, words, number, is_his) in [
         (
             "B@0: doc Верах Титова sat. Вера Титова left. / B: scan Верах Титова|Вера Титова \
@@ -588,6 +625,22 @@ fn a_missing_question_is_a_broken_rule() {
              / B: scan A. L / B: not A. L / B: move 1",
             "A. L",
             1,
+            false,
+        ),
+        (
+            "A@2: doc Анны Петровой left. / B@0: doc Александр Петров met Александр Петров. \
+             / A: scan Анны Петровой / A: all / B: scan Александр Петров \
+             / B: not-one Александр Петров#1 / B: replace-one Александр Петров#0 / B: move 2",
+            "Петров",
+            2,
+            true,
+        ),
+        (
+            "A@2: doc Анна Петрова left. / B@0: doc Александр Петров met Александр Петров. \
+             / A: scan Анна Петрова / A: all / B: scan Александр Петров \
+             / B: not-one Александр Петров#1 / B: replace-one Александр Петров#0 / B: move 2",
+            "Петров",
+            2,
             false,
         ),
     ] {
