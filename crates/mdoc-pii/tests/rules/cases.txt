@@ -1,5 +1,5 @@
 The fixed cases of the names rebuild (#2170): 149 of the test model's 168, and
-770 on real words. `##` starts a case with an empty Vault, `--` goes on in the
+780 on real words. `##` starts a case with an empty Vault, `--` goes on in the
 one before. Steps stand in lines, or on one line with " / " between them;
 `world.rs` says what each does. `A@2` is a letter of Project 2,
 `A@0` an Unfiled one, `A` one of Project 1. `=` is what leaves, checked and recorded; `stands` the stored text.
@@ -2498,7 +2498,7 @@ A: doc Ann sat. / A: no leave
 A@1: doc I met Daniel Hart. / A: detect Daniel Hart / A: after Daniel| Reed and Nora / A: asks Daniel Reed|Nora Hart
 A: detect Daniel Reed|Nora Hart / A: asks Daniel Reed|Nora Hart / A: all / A: = I met PERSON_1 and PERSON_2. / A: save PERSON_1 told PERSON_2. / A: saved Daniel Reed told Nora Hart. / A: move 0 / A: = I met PERSON_1 and PERSON_2.
 ## or leave other words between its two sides
-A@1: doc I met Daniel Hart. / A: detect Daniel Hart / A: after Daniel| Reed left. Mr Miguel / A: asks Daniel|Hart
+A@1: doc I met Daniel Hart. / A: detect Daniel Hart / A: after Daniel| Reed left. Mr Miguel / A: asks Daniel Reed|Miguel Hart
 A: detect Daniel Reed|Miguel Hart / A: asks Daniel Reed|Miguel Hart / A: all / A: = I met PERSON_1 left. Mr PERSON_2. / A: save PERSON_2 agreed. / A: saved Miguel Hart agreed.
 ## a word that the text only changes stays whole
 A@1: doc I met Daniel Hart. / A: detect Daniel Hart / A: over iel Hart|iela, and Ann Hart / A: asks Daniela|Ann Hart
@@ -2518,3 +2518,38 @@ A@1: doc I met Daniel Hart. / A: detect Daniel Hart / A: after Daniel| Reed Nora
 A@1: doc We hired Acme MS. / A: detect Acme MS=org / A: after Acme| instead of / A: asks Acme|MS / A: all / A: = We hired ORG_1 instead of ORG_2.
 ## a comma typed in a name doesn't make two of it
 A@1: doc I met Hart Daniel. Nora Hart left. / A: detect Hart Daniel|Nora Hart / A: after Hart|, / A: asks Hart, Daniel|Nora Hart / A: all / A: = I met PERSON_1. PERSON_2 left. / A: save PERSON_1 agreed. / A: saved Hart, Daniel agreed.
+## a question that only another question asks about stays when that one has its answer (#2275)
+A@0: doc *Maya* Hart wrote to Maya Hart. / A: detect Maya / A: asks *Maya* Hart|Maya Hart / A: keep-one Maya Hart / A: asks *Maya* Hart / A: all
+A: = PERSON_1 wrote to Maya Hart. / A: save PERSON_1 agreed. / A: saved Maya Hart agreed. / A: move 1 / A: asks Maya Hart / A: refused / A: all
+A: = PERSON_1 wrote to PERSON_1.
+## so it does for one over a word that a wrong find took (21056001745)
+A@1: doc Paid by Daniel‎and Daniel\nHart. Miss Daniel Hart too. The office Daniel Hart paid. / A: mark office=org / A: fix office|office Daniel / A: keep office Daniel
+A: mark office / A: detect Daniel / A: not-one Daniel Hart#0 / A: asks Daniel‎and Daniel|Hart|office|Daniel Hart / A: refused / A: all
+A: stands Paid by PERSON_1\nPERSON_2. Miss Daniel Hart too. The PERSON_3 PERSON_4 paid. / A: move 0 / A: asks Daniel|Hart / A: refused / A: keep Daniel / A: asks Hart
+A: keep-one Hart#1 / A: asks / A: = Paid by PERSON_1\nPERSON_2. Miss Daniel Hart too. The PERSON_3 PERSON_4 paid. / A: save PERSON_4 agreed. / A: saved Daniel Hart agreed.
+## and after Not a name for the wrong find (1643016834)
+B@0: doc Then Elmstead Ltd came. *Maya* Hart wrote to Maya Hart. / B: type The office Maya Hart paid. / B: scan office=org / B: fix office|office Maya / B: not office Maya
+B: mark office / B: detect Maya / B: keep-one Maya Hart#0 / B: asks *Maya* Hart|office|Maya Hart / B: refused / B: all
+B: = Then Elmstead Ltd came. PERSON_1 wrote to Maya Hart. The PERSON_2 PERSON_1 paid. / B: save PERSON_1 agreed. / B: saved Maya Hart agreed. / B: move 1 / B: asks Maya Hart
+B: refused / B: all / B: = Then Elmstead Ltd came. PERSON_1 wrote to PERSON_1. The PERSON_2 PERSON_1 paid.
+## and after one over the end of an italic name (1688002290)
+A@2: doc Paid by Lee‎and Александру Петрову. Miss ANN LEE too. _Ann Lee_‎and.
+B@1: doc Bitte teilen Sie Ann Smith-Jones einen Termin mit. Haben Sie Lee gesehen? Le 4 juin Bob kam. / A: move 1 / B: detect Ann / A: keep-one Ann Lee#0 / A: move 0
+A: replace-one Ann#0 / A: not Lee‎and Александру / A: asks ANN LEE|Lee_‎and / A: refused / A: all
+A: stands Paid by Lee‎and Александру Петрову. Miss PERSON_2 too. _PERSON_1 PERSON_3. / A: keep Lee‎and / A: asks Lee / A: keep Lee / A: asks
+A: = Paid by Lee‎and Александру Петрову. Miss PERSON_2 too. _PERSON_1 PERSON_3. / A: save PERSON_2 agreed. / A: saved ANN LEE agreed.
+## what is only asked about because of another name gives way to what is typed and found there (#2354)
+A@1: doc Maya called. I met Maya Hart. I met Daniel Hart. / A: mark Maya#0 / A: after Daniel| Reed and Nora / A: detect Daniel Reed|Nora Hart / A: asks Maya|Maya Hart|Daniel Reed|Nora Hart / A: all / A: = PERSON_1 called. I met PERSON_1. I met PERSON_2 and PERSON_3.
+A: save PERSON_2 told PERSON_3. / A: saved Daniel Reed told Nora Hart. / A: move 0 / A: = PERSON_1 called. I met PERSON_1. I met PERSON_2 and PERSON_3.
+## and to a search's own category
+A@1: doc Maya called. I met Maya Hart. I paid Foster Hart. Mr Foster signed. / A: mark Maya#0 / A: detect Foster Hart=org|Mr Foster / A: all / A: = PERSON_1 called. I met PERSON_1. I paid ORG_2. PERSON_3 signed. / A: save ORG_2 paid PERSON_3. / A: saved Foster Hart paid Mr Foster.
+## so it does where an answer came in between
+A@1: doc Maya called. I met Maya Hart. I met Daniel Hart. / A: mark Maya#0 / A: keep-one Maya Hart#0 / A: asks Maya|Daniel Hart / A: after Daniel| Reed and Nora / A: detect Daniel Reed|Nora Hart / A: all
+A: stands PERSON_1 called. I met Maya Hart. I met PERSON_2 and PERSON_3.
+## and where the search says what it is
+A@1: doc Maya called. I met Maya Hart. I paid Foster Hart. Mr Foster signed. / A: mark Maya#0 / A: keep-one Maya Hart#0 / A: asks Maya|Foster Hart|Foster / A: detect Foster Hart=org|Mr Foster / A: all
+A: stands PERSON_1 called. I met Maya Hart. I paid ORG_2. PERSON_3 signed.
+## but not where the user said so
+A@1: doc Maya called. I met Maya Hart. I paid Foster Hart. / A: mark Maya#0 / A: keep-one Maya Hart#0 / A: mark Foster Hart / A: detect Foster Hart=org / A: all / A: stands PERSON_1 called. I met Maya Hart. I paid PERSON_2.
+## such a question is no proof that the name ends there
+A@1: doc Bob called. I met Maya. / B@1: doc Maya wrote. / A: mark Bob / B: mark Maya / A: new Bob / A: after Maya| Hart / A: asks Maya Hart / A: all / A: = PERSON_1 called. I met PERSON_2.

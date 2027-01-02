@@ -192,7 +192,9 @@ impl Project<'_> {
         open.finds.retain(|find| !halves.contains(&find.range));
     }
 
-    pub(super) fn note_asked(&self, id: &str, open: &mut Open) {
+    /// What is asked about waits, whatever is decided elsewhere, and says
+    /// whether nothing in it was found itself. Returns what did not wait before.
+    pub(super) fn note_asked(&self, id: &str, open: &mut Open) -> Vec<Range<usize>> {
         open.leave_aliases();
         let asked: Vec<Span> = {
             let seen = self.seen(id, open);
@@ -200,11 +202,37 @@ impl Project<'_> {
             let noted = |find: &Span| !seen.ordinary(find) && !seen.only_s(&find.range);
             asked.filter(noted).collect()
         };
-        for find in asked {
+        let mut new = Vec::new();
+        let found: Vec<_> = (open.finds.iter().filter(|find| !find.guess))
+            .map(|find| find.range.clone())
+            .collect();
+        let found = ByPlace::of(found.iter());
+        for mut find in asked {
+            let waited = open.finds.len();
             open.finds.retain(|f| f.range != find.range);
+            if open.finds.len() == waited {
+                new.push(find.range.clone());
+            }
+            let raised = found.touched(&find.range).is_empty();
+            find.guess = !find.corrected && (find.guess || raised);
             open.finds.push(find);
         }
         decided(open);
+        new
+    }
+
+    /// Right before an answer: a name that waits makes its words known, and
+    /// what is asked about by them would go with it. No other step needs all: a
+    /// replaced name goes on making its words known.
+    fn note_all_asked(&self, id: &str, open: &mut Open) {
+        let mut noted = HashSet::new();
+        loop {
+            let new = self.note_asked(id, open).into_iter();
+            // Each place is new once, so this ends.
+            if new.filter(|at| noted.insert((at.start, at.end))).count() == 0 {
+                return;
+            }
+        }
     }
 
     /// The user points at words of `d`: they are asked about, also where they
@@ -328,6 +356,7 @@ impl Project<'_> {
     ) -> Result<(), Refused> {
         self.names.get(number).ok_or(Refused::Missing)?;
         self.commit(d, |project, d, open| {
+            project.note_all_asked(&d.id, open);
             let ranges = (ranges.iter())
                 .map(|range| d.state.whole(range.clone()))
                 .map(|range| real(&d.state, range.start.into())..real(&d.state, range.end.into()));
@@ -379,6 +408,7 @@ impl Project<'_> {
             .map(|mark| mark.range.clone())
             .collect();
         self.commit(d, |project, d, open| {
+            project.note_all_asked(&d.id, open);
             for at in &ranges {
                 let mut left = open.marks.iter().filter(|mark| mark.is_left());
                 let inside = left
@@ -498,6 +528,7 @@ impl Project<'_> {
             return Err(Refused::Missing);
         }
         self.commit(d, |project, d, open| {
+            project.note_all_asked(&d.id, open);
             let at = open.marks.iter().position(is_it).ok_or(Refused::Missing)?;
             let mark = open.marks.remove(at);
             let What::Name {
@@ -559,6 +590,7 @@ impl Project<'_> {
         if Words::of(&open.text[range.clone()]).is_empty() || !overlap(&was, &range) {
             return Err(Refused::Missing);
         }
+        self.note_all_asked(&d.id, &mut open);
         correct_find(
             &mut open,
             &Span::new(was, proposal.category),

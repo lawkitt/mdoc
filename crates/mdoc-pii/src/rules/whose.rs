@@ -873,7 +873,10 @@ impl<'a> Seen<'a> {
             *category == Category::Person && words.within(full, true)
         };
         let beside = |at: &Range<usize>| overlap(at, near) && !overlap(at, range);
-        self.open.finds.iter().any(|find| find.range == *range)
+        self.open
+            .finds
+            .iter()
+            .any(|find| find.range == *range && !find.guess)
             && !wordings.iter().any(known)
             && !self.decided().iter().any(|(known, _)| known.same(&words))
             && !self.open.finds.iter().any(|find| beside(&find.range))
