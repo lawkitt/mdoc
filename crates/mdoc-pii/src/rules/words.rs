@@ -1613,6 +1613,51 @@ impl<'s> Text<'s> {
         (words.iter()).fold(range, |range, word| hyphened(self.source, word, range))
     }
 
+    /// `range` with the rest of a word that only Markdown's marks cut there:
+    /// "Rich**ards" for "Rich", and no "**Tenant**Maya" for "Maya".
+    pub fn over_marks(&self, range: Range<usize>) -> Range<usize> {
+        let touched = self.by_place.touched(&range);
+        let letters = |i: &usize| -> Vec<(char, Range<usize>)> {
+            let Placed { part, read, .. } = &self.words[*i];
+            let text = self.reading.parts().find(|(of, _)| of == part);
+            let text = text.map_or("", |(_, text)| &text[read.clone()]);
+            let chars = text.char_indices().map(|(at, c)| {
+                let at = read.start + at;
+                let at = self.reading.source_range(*part, at..at + c.len_utf8());
+                (c, at)
+            });
+            chars.collect()
+        };
+        let word = |c: char| c.is_alphanumeric() || is_combining_mark(c);
+        // What nobody sees parts two words: "Hart\u{200e}and", "Hart&lrm;and".
+        let marks = |gap: Range<usize>| {
+            let gap = self.source.get(gap).unwrap_or_default();
+            gap.is_ascii() && !gap.contains('&')
+        };
+        let Range { mut start, mut end } = range;
+        let first = touched.first().map(letters).unwrap_or_default();
+        let (before, from) = first.split_at(first.partition_point(|(_, at)| at.start < start));
+        if from.first().is_some_and(|(c, _)| c.is_lowercase()) {
+            for (c, at) in before.iter().rev() {
+                if !word(*c) || !marks(at.end..start) {
+                    break;
+                }
+                start = at.start;
+            }
+        }
+        let last = touched.last().map(letters).unwrap_or_default();
+        let after = &last[last.partition_point(|(_, at)| at.start < end)..];
+        if after.first().is_some_and(|(c, _)| c.is_lowercase()) {
+            for (c, at) in after {
+                if !word(*c) || !marks(end..at.start) {
+                    break;
+                }
+                end = at.end;
+            }
+        }
+        start..end
+    }
+
     /// `range`, a person's name, without the initials after its surname that
     /// are the next name's: "Penrow, J. Smith" is two people. Two with no
     /// comma are the surname's: "Иванов И. И. Иванов показал".
@@ -2342,6 +2387,24 @@ fn hyphened(source: &str, word: &Range<usize>, range: Range<usize>) -> Range<usi
         true => start..word.end,
         false => start..range.end,
     }
+}
+
+/// `at` in `source` with all letters of a word that it cuts, but nothing out
+/// of `whole`: "Harts" for "Hart", and no "Smith-Jones" for "Smith".
+pub(super) fn uncut(source: &str, at: &Range<usize>, whole: &Range<usize>) -> Range<usize> {
+    let letter = |c: char| c.is_alphanumeric() || is_combining_mark(c);
+    let Range { mut start, mut end } = at.clone();
+    if source[at.clone()].starts_with(letter)
+        && let Some(before) = source.get(whole.start..at.start)
+    {
+        start = whole.start + before.trim_end_matches(letter).len();
+    }
+    if source[at.clone()].ends_with(letter)
+        && let Some(after) = source.get(at.end..whole.end)
+    {
+        end = whole.end - after.trim_start_matches(letter).len();
+    }
+    start..end
 }
 
 /// A decision over words. What is replaced hides all under it, and words left

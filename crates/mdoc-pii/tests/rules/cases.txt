@@ -1,5 +1,5 @@
 The fixed cases of the names rebuild (#2170): 149 of the test model's 168, and
-740 on real words. `##` starts a case with an empty Vault, `--` goes on in the
+749 on real words. `##` starts a case with an empty Vault, `--` goes on in the
 one before. Steps stand in lines, or on one line with " / " between them;
 `world.rs` says what each does. `A@2` is a letter of Project 2,
 `A@0` an Unfiled one, `A` one of Project 1. `=` is what leaves, checked and recorded; `stands` the stored text.
@@ -2444,3 +2444,25 @@ B@1: doc Mr Lee came. / C@1: doc Mrs Lee left. / B: scan Lee / B: all / C: scan 
 B@1: doc Mr Lee\nElm Row Ltd / C@1: doc Ms Lee\nBoston is far. / B: detect Mr Lee|Elm Row Ltd=org / B: all / C: detect Ms Lee / C: all / C: stands PERSON_3\nBoston is far. / A@1: doc Alex Lee came. Lee paid. / A: scan Alex Lee / A: all / A: stands PERSON_4 came. PERSON_5 paid.
 ## but a title before the lone surname leaves one of them out
 B@1: doc Mr Lee came. Mrs Lee left. / B: scan Lee|Lee#1 / B: all / A@1: doc Ann Lee came. Ms Lee paid. / A: scan Ann Lee / A: all / A: stands PERSON_3 came. Ms PERSON_3 paid.
+## a mark that cuts a word counts for the whole word, also after Not a name
+A@0: doc Daniel Harts sat. Daniel Harts ran. / A: scan Daniel Harts / A: not-one Daniel Harts#0 / A: mark Daniel Hart / A: asks Daniel Harts|Daniel Harts / A: refused
+A: all / A: = PERSON_1 sat. PERSON_1 ran. / A: save PERSON_1 agreed. / A: saved Daniel Harts agreed. / A: move 1 / A: asks / A: = PERSON_1 sat. PERSON_1 ran.
+-- and after Keep
+B@0: doc Maya Harts sat. / B: scan Maya Harts / B: keep Maya Harts / B: mark Maya Hart / B: asks Maya Harts / B: refused / B: all / B: = PERSON_2 sat.
+-- but not for the other half of a double name
+C@0: doc Ann Smith-Jones sat. / C: scan Ann Smith-Jones / C: keep Ann Smith-Jones / C: mark Ann Smith / C: asks Ann Smith
+## so it does where the word has its alias (21031000057)
+A@0: doc - Harts\n- Ann Barrow-in-Furness and Daniel Harts / A: detect Daniel / A: replace-one Harts#0 / A: not Daniel Harts#0 / A: all / A: mark Daniel Hart#0
+A: asks Daniel Harts / A: refused / A: all / A: = - PERSON_1\n- Ann Barrow-in-Furness and PERSON_1 / A: save PERSON_1 agreed. / A: saved Daniel Harts agreed. / A: move 1 / A: asks
+## and after Keep, beside a longer name (21047000225)
+A@0: doc Her son, Daniel Harts, saw Daniel Harts.\n\nDaniel James\nHarts left. / A: detect Daniel James\nHarts / A: keep Daniel Harts#0 / A: mark Daniel Harts#1
+A: mark Harts#0 / A: all / A: mark Daniel Hart#0 / A: asks Daniel Harts / A: refused / A: all / A: stands Her son, PERSON_1, saw PERSON_1.\n\nPERSON_1 left.
+A: copy / A: save PERSON_1 agreed. / A: saved Daniel James Harts agreed. / A: move 1 / A: asks
+## a mark that stops before the last letters counts for the whole word (#2357)
+A@1: doc Renée arrived. Renée left. / A: detect Renée / A: not Renée / A: mark René#0 / A: asks Renée|Renée / A: refused / A: all / A: = PERSON_1 arrived. PERSON_1 left.
+## and keeps the words that the user gave the name
+A@1: doc Ann Léger met Léger yesterday. / A: detect Ann Léger|Léger yesterday / A: replace Ann Léger / A: new Léger yesterday / A: fix Léger yesterday|Léger / A: not Léger / A: mark Lé / A: asks Léger / A: all / A: = PERSON_1 met PERSON_1 yesterday.
+## a word that bold cuts is one word
+A@1: doc Anna Rich**ards** met Anna Rich**mond**. / A: mark Anna Rich#0 / A: mark Anna Rich#1 / A: asks Anna Rich**ards**|Anna Rich**mond** / A: all / A: = PERSON_1 met PERSON_2.
+## but what nobody sees parts two words (27000001079)
+A@2: doc Paid by Maya\nHart‎and A. L.. Maya Hart paid. Daniel Hart left. / A: scan Maya Hart / A: not Maya Hart / A: mark Hart#0 / A: asks Hart|Hart|Hart / A: all / A: = Paid by Maya\nPERSON_1‎and A. L.. Maya PERSON_1 paid. Daniel PERSON_1 left.
