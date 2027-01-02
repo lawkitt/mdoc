@@ -315,14 +315,21 @@ impl<'a> Seen<'a> {
         self.once().chain(held)
     }
 
-    /// Who is known by the lone `word` alone, as all know it or only perhaps
-    /// ([`Used::may_be_somebody`]).
+    /// Who is known by the lone `word` alone, as all know it or only perhaps.
     fn lone_people(&self, word: &Words, wordings: &Wordings) -> impl Iterator<Item = Number> {
-        let here = (self.named()).filter(|(at, ..)| self.may_be_somebody[*at]);
-        let there = self.there().filter(|one| one.may_be_somebody);
         let known = self.full.iter();
         (known.flat_map(|(number, all)| all.iter().map(|words| (*number, words))))
-            .chain(here.map(|(_, number, words)| (number, words)))
+            .filter(|(_, words)| words.len() == 1 && wordings.one(word, words))
+            .map(|(number, _)| number)
+            .filter(|number| self.is_open(*number))
+            .chain(self.perhaps(word, wordings))
+    }
+
+    /// Who may be known by the lone `word` alone ([`Used::may_be_somebody`]).
+    fn perhaps(&self, word: &Words, wordings: &Wordings) -> impl Iterator<Item = Number> {
+        let here = (self.named()).filter(|(at, ..)| self.may_be_somebody[*at]);
+        let there = self.there().filter(|one| one.may_be_somebody);
+        (here.map(|(_, number, words)| (number, words)))
             .chain(there.map(|one| (one.number, &one.words)))
             .filter(|(_, words)| words.len() == 1 && wordings.one(word, words))
             .map(|(number, _)| number)
@@ -1989,7 +1996,7 @@ impl Seen<'_> {
         full.retain(|one| one.is_none_or(may_be));
         if held.iter().any(|n| self.is_open(*n)) {
             // Whom it may be: a "Mr Whitlock" beside a "Mrs Whitlock", too.
-            let open = self.lone_people(words, wordings).filter(|n| may_be(*n));
+            let open = self.perhaps(words, wordings).filter(|n| may_be(*n));
             let held_open = held.iter().copied().filter(|n| self.is_open(*n));
             full.extend((held_open.chain(open)).map(|n| Some(self.names.root(n))));
             let shares = |n: &Number| self.is_open(*n) && !self.is_other(*n, &full);
