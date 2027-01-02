@@ -1,5 +1,5 @@
 The fixed cases of the names rebuild (#2170): 149 of the test model's 168, and
-736 on real words. `##` starts a case with an empty Vault, `--` goes on in the
+740 on real words. `##` starts a case with an empty Vault, `--` goes on in the
 one before. Steps stand in lines, or on one line with " / " between them;
 `world.rs` says what each does. `A@2` is a letter of Project 2,
 `A@0` an Unfiled one, `A` one of Project 1. `=` is what leaves, checked and recorded; `stands` the stored text.
@@ -2435,3 +2435,12 @@ B@0: doc So Acme **West** [Group](https://x.invalid/Bob) paid. / B: detect Acme 
 A@1: doc So 3M [Corp](https://x.invalid/Bob) paid. / A: mark Bob / A: all / A: detect 3M [Corp=org / A: asks 3M / A: all / A: asks
 B@0: doc So Quennell [Estates](https://x.invalid/Bob) paid. / B: detect Quennell [Estates=org / B: keep Quennell [Estates](https://x.invalid/Bob) / B: mark Bob / B: all / B: move 2 / B: asks Quennell|Estates
 C@2: doc We paid quennell estates yesterday. / C: asks quennell estates
+## a lone surname beside one full name is nobody's where the Project has a Mr and a Mrs of it: one of them is somebody else
+B@1: doc Mr Lee came. Mrs Lee left. / B: scan Lee|Lee#1 / B: all / A@1: doc Alex Lee came. Lee paid. / A: scan Alex Lee / A: all / A: stands PERSON_3 came. PERSON_4 paid.
+D@2: doc Mr Lee came. Elm Row left. / D: scan Lee / D: all / E@2: doc Alex Lee came. Lee paid. / E: scan Alex Lee / E: all / E: stands PERSON_6 came. PERSON_6 paid.
+## nor where the user said that the two are not the same
+B@1: doc Mr Lee came. / C@1: doc Mrs Lee left. / B: scan Lee / B: all / C: scan Lee / C: all / B: over Mr | / C: over Mrs | / B: stands PERSON_1 came. / C: stands PERSON_2 left. / B: apart 1|2 / A@1: doc Alex Lee came. Lee paid. / A: scan Alex Lee / A: all / A: stands PERSON_3 came. PERSON_4 paid.
+## nor where the two stand over a line end
+B@1: doc Mr Lee\nElm Row Ltd / C@1: doc Ms Lee\nBoston is far. / B: detect Mr Lee|Elm Row Ltd=org / B: all / C: detect Ms Lee / C: all / C: stands PERSON_3\nBoston is far. / A@1: doc Alex Lee came. Lee paid. / A: scan Alex Lee / A: all / A: stands PERSON_4 came. PERSON_5 paid.
+## but a title before the lone surname leaves one of them out
+B@1: doc Mr Lee came. Mrs Lee left. / B: scan Lee|Lee#1 / B: all / A@1: doc Ann Lee came. Ms Lee paid. / A: scan Ann Lee / A: all / A: stands PERSON_3 came. Ms PERSON_3 paid.
