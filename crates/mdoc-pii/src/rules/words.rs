@@ -2538,6 +2538,16 @@ pub(super) fn people(source: &str, range: Range<usize>, cuts: &[usize]) -> Vec<R
         .collect()
 }
 
+/// Whether `text`, cut off a name of `category`, is nobody's: a title, or the
+/// legal form of a firm. The "MS" of "Acme MS" is no title.
+pub(super) fn nothing(text: &str, category: Category) -> bool {
+    match category {
+        Category::Person => Words::of(text).nobody(),
+        Category::Organization => super::firm::only_form(text),
+        _ => false,
+    }
+}
+
 /// What is left of what was found at `range` after the text at `typed` was
 /// typed in it. "James" is a part of "Daniel James Hart", and "Reed and Nora"
 /// makes two names of it, each with its words. Of "Daniel left. Mr Hart", the
@@ -2563,7 +2573,10 @@ pub(super) fn typed_into(
     let mut left = Vec::new();
     for one in all {
         let (start, end) = (one.start.max(typed.start), one.end.min(typed.end));
-        if start >= end || part_of_name(source, &one, &(start..end), person) {
+        // "Hart, Daniel" is as much one name as "Hart Daniel".
+        let ends = |c: char| c.is_alphanumeric() || matches!(c, '.' | '!' | '?' | '…' | '\n');
+        let same = start >= end || !source[start..end].contains(ends);
+        if same || part_of_name(source, &one, &(start..end), person) {
             left.push(one);
             continue;
         }
@@ -2573,7 +2586,7 @@ pub(super) fn typed_into(
         let typed = cut(start).map_or(start, |word| word.at.end);
         let typed = typed..cut(end).map_or(end, |word| word.at.start).max(typed);
         let sides = text.runs(&one, &[typed]).into_iter();
-        left.extend(sides.filter(|side| !Words::of(&source[side.clone()]).nobody()));
+        left.extend(sides.filter(|side| !nothing(&source[side.clone()], category)));
     }
     left
 }

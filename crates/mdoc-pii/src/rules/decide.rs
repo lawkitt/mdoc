@@ -984,8 +984,8 @@ fn correct_find(open: &mut Open, was: &Span, range: Range<usize>, category: Cate
 }
 
 /// A guess gives way to another name that is found in the middle of it: "Bob
-/// Hart" in "Elm Bob Hart Row Ltd". The words on both sides are asked about,
-/// too.
+/// Hart" in "Elm Bob Hart Row Ltd", and to two in it: "Daniel Reed" and "Nora
+/// Hart". All the words beside them are asked about, too.
 fn give_way(open: &mut Open, there: &[Find], at: &[Range<usize>]) {
     let middle = |find: &Span| {
         let whole = |at: &Range<usize>| at.start <= find.range.start && find.range.end <= at.end;
@@ -996,12 +996,16 @@ fn give_way(open: &mut Open, there: &[Find], at: &[Range<usize>]) {
                 && (one.category != find.category || name.len() > 1)
         };
         let found_again = at.iter().any(whole);
-        find.guess && !found_again && there.iter().zip(at).any(|found| other(&found))
+        let in_it = |at: &&Range<usize>| find.range.start <= at.start && at.end <= find.range.end;
+        let first = at.iter().filter(in_it).map(|at| at.end).min();
+        let two = first.is_some_and(|end| at.iter().filter(in_it).any(|at| end <= at.start));
+        find.guess && !found_again && (two || there.iter().zip(at).any(|found| other(&found)))
     };
     let (gone, stay): (Vec<_>, Vec<_>) = open.finds.iter().cloned().partition(middle);
     open.finds = stay;
     for find in gone {
-        let beside = Text::of(&open.text, &open.cuts()).cut_off(&find.range, at);
+        let mut beside = Text::of(&open.text, &open.cuts()).runs(&find.range, at);
+        beside.retain(|side| !words::nothing(&open.text[side.clone()], find.category));
         for name in beside {
             open.add_find(name, find.category);
         }
