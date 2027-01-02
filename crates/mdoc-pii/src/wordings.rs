@@ -199,7 +199,8 @@ impl Patterns {
                     .map(|m| (m.start()..m.end(), self.owners[m.pattern().as_usize()]))
                     .filter(|(range, _)| reading.stands(source, part, range, !self.whole))
                     .map(|(range, owner)| (reading.source_range(part, range), owner))
-                    .filter(|(range, _)| source.get(range.clone()).is_some_and(|t| !t.is_empty())),
+                    .filter(|(range, _)| source.get(range.clone()).is_some_and(|t| !t.is_empty()))
+                    .filter(|(range, _)| !reading.is_html(source, range)),
             );
         }
         found

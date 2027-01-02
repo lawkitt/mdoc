@@ -1,5 +1,5 @@
 The fixed cases of the names rebuild (#2170): 149 of the test model's 168, and
-749 on real words. `##` starts a case with an empty Vault, `--` goes on in the
+759 on real words. `##` starts a case with an empty Vault, `--` goes on in the
 one before. Steps stand in lines, or on one line with " / " between them;
 `world.rs` says what each does. `A@2` is a letter of Project 2,
 `A@0` an Unfiled one, `A` one of Project 1. `=` is what leaves, checked and recorded; `stands` the stored text.
@@ -2466,3 +2466,31 @@ A@1: doc Ann Léger met Léger yesterday. / A: detect Ann Léger|Léger yest
 A@1: doc Anna Rich**ards** met Anna Rich**mond**. / A: mark Anna Rich#0 / A: mark Anna Rich#1 / A: asks Anna Rich**ards**|Anna Rich**mond** / A: all / A: = PERSON_1 met PERSON_2.
 ## but what nobody sees parts two words (27000001079)
 A@2: doc Paid by Maya\nHart‎and A. L.. Maya Hart paid. Daniel Hart left. / A: scan Maya Hart / A: not Maya Hart / A: mark Hart#0 / A: asks Hart|Hart|Hart / A: all / A: = Paid by Maya\nPERSON_1‎and A. L.. Maya PERSON_1 paid. Daniel PERSON_1 left.
+## the name of one of HTML's own tags is nobody's
+A: doc Nav Singh signed. Nav left. / A: scan Nav Singh / A: all / A: = PERSON_1 signed. PERSON_1 left.
+B: doc The <nav>first</nav> part. / B: asks / B: = The <nav>first</nav> part. / C: doc <nav class="x">one</nav> / C: asks / D: doc So <nav/> it is. / D: asks
+-- also after a move
+E@0: doc The <nav>first</nav> part. / E: asks / E: move 1 / E: asks / E: = The <nav>first</nav> part.
+-- nor is that of an attribute
+F@2: doc Jonas Lang signed. / F: scan Jonas Lang / F: all / G@2: doc Zwei <span lang="de">Teile</span>. / G: asks / G: = Zwei <span lang="de">Teile</span>.
+## but another word in angle brackets may be, and an answer about it counts
+A: doc Nav Singh signed. / A: scan Nav Singh / A: all
+B: doc So <Nav>x</Nav> it is. / B: asks Nav|Nav / B: refused / B: not Nav / B: asks / B: = So <Nav>x</Nav> it is.
+C: doc So <x Nav Singh> it is. / C: asks Nav Singh / C: not Nav Singh / C: asks
+D: doc So <nav-bar> it is. / D: asks nav / D: not nav / D: asks
+-- the value of an attribute and the rest of "data-nav" too
+E: doc So <b title="Nav Singh">it</b> is. / E: asks Nav Singh / E: refused / E: all / E: = So <b title="PERSON_1">it</b> is.
+E: save PERSON_1 agreed. / E: saved Nav Singh agreed. / E: move 0 / E: asks / E: = So <b title="PERSON_1">it</b> is.
+F: doc So <b data-nav="1">it</b> is. / F: asks nav / F: not nav / F: asks
+## a known name alone in angle brackets is asked about
+A: doc Ann Lee sat. / A: scan Ann Lee / A: all / B: doc So <Ann> it is. / B: asks Ann / B: refused
+## of "data-ann" only the "data" is HTML's
+A: doc Ann Lee sat. / A: scan Ann Lee / A: all / B: doc So <b data-ann="1">it</b> is. / B: asks ann / B: refused / B: not ann / B: asks
+## an answer about a name that stands as a tag counts, also after Keep (1669010645)
+A@1: doc <b>Тамару</b> Partner. **Mr Ann** Partner. **[Тамару](https://x.invalid)** Partner. / A: scan Ann#0 / A: org Ann#0 / A: over b|Ann Lee / A: asks Ann
+A: keep Ann#0 / A: asks / A: refused
+## the "b" of "<b>" is nobody, where a name is "b" (1687000346)
+A@0: doc [see Ms Lee](https://x.invalid) Bob Lee sat. The `old Тамару` Bob left <b>old Тамару</b> Elm. / A: mark Bob#0 / A: over Bo| / A: asks b|Bob
+A: not b / A: asks Bob
+## an answer about no words is refused
+A: doc Ann sat. / A: no leave

@@ -83,7 +83,7 @@ All else gets its own alias.
 ## What the user does
 
 - **Fix the words** changes only its document, as if mdoc had found them right.
-  Whose it is, is decided again, with those mdoc put under that number there;
+  Its owner is decided again, with those mdoc put under that number there;
   a choice by hand stays. No longer name reaches over them. What is cut off is
   asked about: capitalized words, or any if corrected before.
 - **Typing into an alias** drops the place; its words stay known.
@@ -117,8 +117,8 @@ corrected away or called no name.
   where Latin and Cyrillic letters meet; not in other scripts
   ([#2082](https://github.com/lawkitt/mdoc/issues/2082)). An ordinary word, a
   firm's single word and a Latin name with "s" ("Müllers") need their capital.
-  "Ивановы" and "the Grants" join nobody. "Le" of "Le Bihan", "Sie" and "30
-  January" are no names.
+  "Ивановы" and "the Grants" join nobody. "Le" of "Le Bihan", "Sie", "30
+  January" and `<nav>` are no names.
 - Replace all leaves the user ordinary words at a sentence start and known
   numbers as amounts. Copy text, Export and a copy by hand are recorded, never
   refused. Replace Known Names in Clipboard replaces all known.
