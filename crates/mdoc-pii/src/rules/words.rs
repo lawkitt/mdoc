@@ -2538,6 +2538,64 @@ pub(super) fn people(source: &str, range: Range<usize>, cuts: &[usize]) -> Vec<R
         .collect()
 }
 
+/// What is left of one person's name at `range` after the text at `typed` was
+/// typed in it. "James" is a part of "Daniel James Hart", and "Reed and Nora"
+/// makes two names of it, each with its words. Of "Daniel left. Mr Hart", the
+/// words on both sides are left.
+pub(super) fn typed_into(
+    source: &str,
+    range: Range<usize>,
+    typed: &Range<usize>,
+    cuts: &[usize],
+) -> Vec<Range<usize>> {
+    let mut left = Vec::new();
+    for one in people(source, range, cuts) {
+        let (start, end) = (one.start.max(typed.start), one.end.min(typed.end));
+        if start >= end || part_of_name(source, &one, &(start..end)) {
+            left.push(one);
+            continue;
+        }
+        // Words that it only changed stay: "Dan" with "iela met Mig" typed in it.
+        let text = Text::of(source, cuts);
+        let cut = |at: usize| (text.words.iter()).find(|w| w.at.start < at && at < w.at.end);
+        let typed = cut(start).map_or(start, |word| word.at.end);
+        let typed = typed..cut(end).map_or(end, |word| word.at.start).max(typed);
+        let sides = text.runs(&one, &[typed]).into_iter();
+        left.extend(sides.filter(|side| !Words::of(&source[side.clone()]).nobody()));
+    }
+    left
+}
+
+/// Whether the words at `typed` can stand inside the one person's name that
+/// `name` is: no other words, nor a mark or a line end between two.
+fn part_of_name(source: &str, name: &Range<usize>, typed: &Range<usize>) -> bool {
+    let found = &source[name.clone()];
+    let typed = typed.start - name.start..typed.end - name.start;
+    let text = Text::of(found, &[]);
+    let formatted = text.words.iter().any(|word| word.part == Part::Flow);
+    let words: Vec<_> = (text.words.iter())
+        .filter(|word| !formatted || word.part == Part::Flow)
+        .skip_while(|word| word.word.is_title_before())
+        .collect();
+    let in_it = |word: &Placed| overlap(&word.at, &typed);
+    let small = |word: &Placed| found[word.at.clone()].starts_with(char::is_lowercase);
+    let all_small = words.iter().all(|word| small(word));
+    let of_name = |word: &Placed| {
+        !word.word.is_title() && (all_small || !small(word) || is_particle(&word.word.lower))
+    };
+    let near = |near: &Placed, next: &Placed, gap: Range<usize>| {
+        let dot = || matches!(&next.word.gap, Gap::Mark(mark) if mark == ".");
+        let blank = matches!(next.word.gap, Gap::Blank | Gap::Joined);
+        (blank || !near.word.long && dot()) && !found[gap].contains('\n')
+    };
+    words.len() <= 4
+        && words.iter().all(|word| !in_it(word) || of_name(word))
+        && (words.windows(2)).all(|two| {
+            let gap = two[0].at.end..two[1].at.start.max(two[0].at.end);
+            !overlap(&gap, &typed) || near(two[0], two[1], gap)
+        })
+}
+
 /// The line ends inside a text's paragraphs, looked for once.
 pub(super) type Breaks = OnceCell<Vec<Range<usize>>>;
 

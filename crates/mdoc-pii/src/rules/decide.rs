@@ -1286,18 +1286,27 @@ fn write(open: &mut Open, range: Range<usize>, new: &str) {
         .collect();
     let edges = open.edges();
     let breaks = Breaks::new();
+    let typed = start..start + new.len();
     for find in std::mem::take(&mut open.finds) {
         let Some(range) = moved(&find.range).filter(|range| !range.is_empty()) else {
             continue;
         };
         let whole = words::widened(&open.text, range, &edges, &breaks);
-        if open.text[whole.clone()].contains(char::is_alphanumeric) {
-            let corrected = find.corrected && !cuts(&find.range);
-            open.finds.push(Span {
-                range: whole,
-                corrected,
-                ..find
-            });
+        let inside = find.range.start <= start && end <= find.range.end && cuts(&find.range);
+        let left = match inside && find.category == Category::Person {
+            true => words::typed_into(&open.text, whole, &typed, &edges),
+            false => vec![whole],
+        };
+        for range in left {
+            let range = words::widened(&open.text, range, &edges, &breaks);
+            if open.text[range.clone()].contains(char::is_alphanumeric) {
+                let corrected = find.corrected && !cuts(&find.range);
+                open.finds.push(Span {
+                    range,
+                    corrected,
+                    category: find.category,
+                });
+            }
         }
     }
     decided(open);
