@@ -336,6 +336,9 @@ fn what_is_right_is_no_broken_rule() {
         "A@0: doc Mr Daniel Hart paid. / A: scan Daniel Hart \
          / A: fix Daniel Hart|Mr Daniel Hart / A: mark Hart / A: not Mr Daniel \
          / A: scan Daniel Hart paid",
+        // A case number before "Ltd" is no firm.
+        "A@0: doc AB-12 Ltd & AB-\\n12 LLP signed. Кузьма Петров-Водкин left. \
+         / A: detect AB-12=case / A: all",
     ] {
         assert_eq!(search::play(&split(steps)), Ok(()), "{steps}");
     }
@@ -489,6 +492,12 @@ fn a_missing_question_is_a_broken_rule() {
              / A: all / B: mark Elm Row=org / B: all",
             "are of one firm",
         ),
+        // Also beside a case number that stands so.
+        (
+            "A@1: doc Elm Row Ltd sat. / B@1: doc Elm Row LLP, AB-12 Ltd & AB-12 LLP paid. \
+             / A: mark Elm Row=org / A: all / B: detect AB-12=case / B: mark Elm Row=org / B: all",
+            "\"Elm Row\" are of one firm",
+        ),
         // One end of a known name, and what starts with another firm's form.
         (
             "A@1: doc Ann Lee sat. / B@1: doc Ann Lee & Bob Hart Ltd signed. / A: scan Ann Lee \
@@ -539,23 +548,6 @@ fn a_missing_question_is_a_broken_rule() {
         let said = search::joined_beside(&split(steps));
         let is_seen = (said.as_ref()).is_err_and(|said| said.contains(why));
         assert!(is_seen, "{steps}: {said:?}");
-    }
-    // A letter typed into the person's word that was picked makes it no firm's;
-    // typed into one that nobody picked, it excuses nothing.
-    let steps = split(
-        "A@1: doc Мирнову Анну Ltd & Александра Петрова LLP signed. / A: scan Петров#0 \
-         / A: after П|x / A: all",
-    );
-    for (told, is_seen) in [
-        (&["scan Петров#0", "after П|x"][..], false),
-        (&["after П|x"][..], true),
-        (&["scan Анну#0", "after П|x"][..], true),
-    ] {
-        let said = search::joined_after(&steps, told);
-        let is_it = said
-            .as_ref()
-            .is_err_and(|said| said.contains("is a person"));
-        assert_eq!(is_it, is_seen, "{told:?}: {said:?}");
     }
     // A Fix gives a firm's name to the firm with its form, not to a longer one.
     let steps = split(

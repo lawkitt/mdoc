@@ -2562,30 +2562,11 @@ impl Judge {
                                 || inside.any(|(at, _)| before.ends_with(&here[..at]))
                                 || beside)
                     };
-                    // A letter typed into what was picked: "Пxетрова" of "Петров".
-                    let typed_into = told.iter().any(|act| {
-                        let typed = act
-                            .strip_prefix("after ")
-                            .and_then(|act| act.split_once('|'));
-                        let Some((after, new)) = typed else {
-                            return false;
-                        };
-                        let after = after.split('#').next().unwrap_or_default();
-                        let was = here.replacen(&format!("{after}{new}"), after, 1);
-                        was != here
-                            && told.iter().any(|act| {
-                                let part = (act.strip_prefix("scan "))
-                                    .or_else(|| act.strip_prefix("mark "))
-                                    .and_then(|part| part.split('#').next());
-                                part.is_some_and(|part| part.len() > 2 && was.contains(part))
-                            })
-                    });
                     if is_new && picked.iter().any(touches) {
                         self.parted.insert((id.clone(), place.id));
                     }
                     if place.by_hand
                         || place.corrected
-                        || typed_into
                         || own.any(|word| told.iter().any(|act| says(act, &word)))
                         || picked.iter().any(touches)
                     {
@@ -2600,6 +2581,11 @@ impl Judge {
                         continue;
                     };
                     let name = names.get(names.root(place.number));
+                    // A case number before "Ltd" is no firm.
+                    let firm = [Category::Person, Category::Organization];
+                    if name.is_some_and(|name| !firm.contains(&name.category)) {
+                        continue;
+                    }
                     // A find or a mark took "Ann Maria" out of "Ann Maria Lee Ltd", or
                     // it was asked about before "Lee" was known.
                     let found = world.letters[&id]
@@ -6250,22 +6236,6 @@ pub fn joined(steps: &[String]) -> Result<(), String> {
         }
     }
     Judge::default().one_firm_each(&world)
-}
-
-/// What the checks say of a Vault if all that the user did in the last letter
-/// were the steps `told`.
-pub fn joined_after(steps: &[String], told: &[&str]) -> Result<(), String> {
-    let mut world = World::default();
-    for step in steps {
-        world.step(step).map_err(|why| format!("{why:?}"))?;
-    }
-    let (letter, _) = (steps.last())
-        .and_then(|step| step.split_once(": "))
-        .expect("a letter");
-    let mut judge = Judge::default();
-    let told = told.iter().map(|act| act.to_string()).collect();
-    judge.told.insert(letter.to_owned(), told);
-    judge.one_firm_each(&world)
 }
 
 /// What the checks say of the last step, a Fix, if mdoc made the corrected
