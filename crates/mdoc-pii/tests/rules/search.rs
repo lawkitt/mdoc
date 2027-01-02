@@ -1707,6 +1707,10 @@ fn title(before: &str, words: &str) -> Option<bool> {
     let before = before
         .strip_suffix(" .")
         .map_or(before, |title| &before[..title.len() + 1]);
+    // "Mr" in the line above, both lines in a quotation.
+    let before = (before.rsplit_once('\n'))
+        .filter(|(_, line)| line.starts_with('>') && line.chars().all(|c| "> ".contains(c)))
+        .map_or(before, |(above, _)| &before[..above.len() + 1]);
     let own = words.split(' ').next().unwrap_or_default();
     let last = before.strip_suffix([' ', '\n']).and_then(|text| {
         let word = text.rsplit(char::is_whitespace).next()?;
@@ -2129,7 +2133,10 @@ impl Known {
                 let two = |a: &str, b: &str| ends(a, &["ов"]) && ends(b, &["овой"]);
                 let two = two(full, words) || two(words, full);
                 match said.len() {
-                    1 => !apart && (stems(&long) == said || fuller(&long, words)),
+                    // "Петрова" may be his in a case, "Петровой" is hers only.
+                    1 => {
+                        !apart && !(others && two) && (stems(&long) == said || fuller(&long, words))
+                    }
                     // "A. L." may be anybody's initials, as mdoc reads them.
                     _ if others && said.iter().all(|w| w.chars().count() == 1) => own == said,
                     _ => {
@@ -4231,6 +4238,19 @@ fn asks_what_reaches_out(
     let mut later = world.clone();
     let _ = later.step(&format!("{letter}: all"));
     let (now, later) = (world.mentions(letter), later.mentions(letter));
+    // "Mr Daniel" has the answer of this "Daniel", too, where mdoc asks about the
+    // "Hart" after it.
+    let titled = |at: &Range<usize>| {
+        let before = text[at.start..own.start.max(at.start)].split_whitespace();
+        let titles: Vec<_> = before
+            .map(|w| TITLES.contains(&w.trim_matches('.').to_lowercase().as_str()))
+            .collect();
+        let rest = at.end..own.end;
+        !titles.is_empty()
+            && !titles.contains(&false)
+            && (now.iter()).any(|m| !matches!(m.is, Is::Left(_)) && rest.contains(&m.real.start))
+    };
+    let left: Vec<_> = left.into_iter().filter(|at| !titled(at)).collect();
     let mut words = capitals(&text, &own);
     words.retain(|at| (said.iter()).all(|said| at.start < said.start || said.end < at.end));
     for at in words {
@@ -4869,6 +4889,10 @@ fn goes_over_lines(world: &mut World, letter: &str) -> Result<(), String> {
         let (from, to) = (at - one.len(), start + other.len());
         let first = inside(true, from..at).max().unwrap_or(from)..at;
         let second = start..inside(false, start..to).min().unwrap_or(to);
+        // Of an "x" typed right after an alias nothing is said.
+        if !name(&text[first.clone()]) || !name(&text[second.clone()]) {
+            continue;
+        }
         let (one, other) = (over(&first), over(&second));
         // Each of them may have an answer of its own.
         let halves = match (&one, &other) {
