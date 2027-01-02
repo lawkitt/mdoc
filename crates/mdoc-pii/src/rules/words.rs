@@ -1714,7 +1714,7 @@ impl<'s> Text<'s> {
     pub fn name_in(&self, range: &Range<usize>) -> Range<usize> {
         let words = self.words_in(range);
         let start = words.iter().map(|w| w.at.start).min();
-        let end = words.iter().map(|w| self.end_of(&w.at)).max();
+        let end = words.iter().map(|w| w.at.end).max();
         (start.zip(end)).map_or(range.clone(), |(start, end)| {
             start.max(range.start)..end.min(range.end)
         })

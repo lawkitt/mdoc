@@ -370,7 +370,10 @@ impl Project<'_> {
                     how: Left::Keep(category),
                     ..
                 } => {
-                    let all = |wide: &Wide<usize>| text.is_all_of(&mark.range, &wide.range);
+                    let all = |wide: &Wide<usize>| {
+                        overlap(&mark.range, &wide.range)
+                            && text.is_all_of(&mark.range, &wide.range)
+                    };
                     let whole = open
                         .wide
                         .iter()
