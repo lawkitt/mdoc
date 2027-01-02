@@ -68,7 +68,7 @@ fn every_fixed_case_holds() {
         .into_iter()
         .unzip();
     let (cases, bad) = (counts.iter().sum::<usize>(), bad.concat());
-    assert_eq!(cases, 149 + 818);
+    assert_eq!(cases, 149 + 825);
     assert!(
         bad.is_empty(),
         "{} of {cases} fail:\n{}",
@@ -559,6 +559,39 @@ fn a_missing_question_is_a_broken_rule() {
         let said = search::fixed_as(&steps, number);
         let is_it = said.as_ref().is_err_and(|said| said.contains("Fix took"));
         assert_eq!(is_it, is_seen, "{number}: {said:?}");
+    }
+    // Only the person in a firm's name may still be found under an alias.
+    for (steps, words, category, is_seen) in [
+        (
+            "A: doc Ann Lee Ltd sat. / A: scan Ann Lee Ltd=org / A: all",
+            "Ann Lee",
+            Category::Person,
+            false,
+        ),
+        (
+            "A: doc Ann Lee Ltd sat. / A: scan Ann Lee Ltd=org / A: all",
+            "Ann Lee",
+            Category::Organization,
+            true,
+        ),
+        (
+            "A: doc Ann Lee Ltd sat. / A: scan Ann Lee Ltd=org / A: all",
+            "Ann Lee Ltd",
+            Category::Person,
+            true,
+        ),
+        (
+            "A: doc Ann Lee sat. / A: scan Ann Lee / A: all",
+            "Ann",
+            Category::Person,
+            true,
+        ),
+    ] {
+        let said = search::still_found(&split(steps), words, category);
+        let is_it = said
+            .as_ref()
+            .is_err_and(|said| said.contains("was decided"));
+        assert_eq!(is_it, is_seen, "{steps}, {words}: {said:?}");
     }
     // Nor may anybody else be called what one was given.
     let steps = "A@1: doc Elm Row Ltd \"Ann Lee has paid Bob Hart. / A: scan Bob Hart \

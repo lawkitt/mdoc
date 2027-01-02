@@ -5726,7 +5726,23 @@ fn sound(world: &mut World, id: &str) -> Result<(), String> {
     let over = |at: Range<usize>| {
         (d.state.places.iter()).any(|p| p.range.start <= at.start && at.end <= p.range.end)
     };
-    if let Some(find) = d.state.finds.iter().find(|find| over(at(find))) {
+    // The person that a search found in a firm's name stays found.
+    let in_firm = |find: &Find| {
+        let words = &d.real_text()[d.state.real(find.range.start)..d.state.real(find.range.end)];
+        let firm = |place: &Place| {
+            let said = on_one_line(place.words.as_deref().unwrap_or_default());
+            // Also where it begins with the form.
+            let form = |form: &&str| format!(" {said}").contains(*form);
+            let name = names.get(names.root(place.number));
+            name.is_some_and(|name| name.category == Category::Organization)
+                && said.len() > on_one_line(words).len()
+                && (LEGAL_FORMS.iter().any(form) || said.starts_with("ООО"))
+        };
+        let mut places = d.state.places.iter();
+        let place = places.find(|p| p.range.start == find.range.start.offset);
+        find.category == Category::Person && !find.guess && place.is_some_and(firm)
+    };
+    if let Some(find) = (d.state.finds.iter()).find(|find| over(at(find)) && !in_firm(find)) {
         return Err(format!("{id}: {find:?} was decided in {:?}", d.state));
     }
     // Forget leaves her words in no Undo.
@@ -6236,6 +6252,22 @@ pub fn joined(steps: &[String]) -> Result<(), String> {
         }
     }
     Judge::default().one_firm_each(&world)
+}
+
+/// What the checks say of letter A if `words`, in its first place, were still
+/// stored as found.
+pub fn still_found(steps: &[String], words: &str, category: Category) -> Result<(), String> {
+    let mut world = World::default();
+    for step in steps {
+        world.step(step).map_err(|why| format!("{why:?}"))?;
+    }
+    let state = &mut world.letters.get_mut("A").expect("it").d.state;
+    let offset = state.places[0].range.start;
+    let said = state.places[0].words.as_deref().expect("its words");
+    let inside = said.find(words).expect("it has them");
+    let at = |inside| At { offset, inside };
+    state.finds = vec![Find::new(at(inside)..at(inside + words.len()), category)];
+    sound(&mut world, "A")
 }
 
 /// What the checks say of the last step, a Fix, if mdoc made the corrected

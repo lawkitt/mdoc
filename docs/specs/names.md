@@ -103,13 +103,13 @@ All else gets its own alias.
 
 ## What a Project knows
 
-The words of its documents' places and finds, once replaced there, and its
-names' own; of a person each word of three letters or more. Not words the user
-corrected away or called no name.
+The words of its documents' places and finds, also a person's in a firm, once
+replaced there, and its names' own; of a person each word of three letters or
+more. Not words the user corrected away or called no name.
 
 ## What leaves
 
-`let_out` lets a text out, with its copy.
+`let_out` writes the copy.
 
 - Copy for AI, Share, the shelf, the connector and Ask's label are refused
   while a known name stands undecided, a Keep stands in a Project's document,
@@ -126,7 +126,7 @@ corrected away or called no name.
 
 ## Answers
 
-- An answer, saved or new, is matched by number: with the copies of the
+- An answer, also saved, is matched by number: with the copies of the
   document it answers, then its Project's. What a connected app delivers reads
   only what that app got of the documents it names. It shows the person's first
   place with the most words in that document, basic forms first, after Combine
@@ -134,7 +134,7 @@ corrected away or called no name.
   places in the copies, else its number; nobody where two are, until the user
   says who, for each reply.
 - `person-1` and the user's `Agent-1` read as aliases, unless the document says
-  so itself; `Person 1` only asks. An edit rereads only the aliases it touches.
+  so itself; `Person 1` only asks. An edit rereads only aliases it touches.
 
 ## The commit
 

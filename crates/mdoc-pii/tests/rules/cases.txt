@@ -1,5 +1,5 @@
 The fixed cases of the names rebuild (#2170): 149 of the test model's 168, and
-818 on real words. `##` starts a case with an empty Vault, `--` goes on in the
+825 on real words. `##` starts a case with an empty Vault, `--` goes on in the
 one before. Steps stand in lines, or on one line with " / " between them;
 `world.rs` says what each does. `A@2` is a letter of Project 2,
 `A@0` an Unfiled one, `A` one of Project 1. `=` is what leaves, checked and recorded; `stands` the stored text.
@@ -2685,3 +2685,21 @@ A@1: doc Bob called. I met Maya. / B@1: doc Maya wrote. / A: mark Bob / B: mark 
 B@1: doc Smith-Jones signed. / B: detect Smith-Jones / A@1: doc Elm Smith-Jones Ltd paid. We met Daniel Smith-Jones. / A: detect Elm Smith-Jones Ltd=org|Smith-Jones / A: all / A: stands ORG_1 paid. We met PERSON_2.
 ## a firm without its form is no nickname of somebody who was replaced before
 A@1: doc Robert Morgan Reed signed. / A: detect Robert Morgan Reed / A: all / A: type Bob Morgan Ltd invoiced. Bob Morgan received payment. / A: detect Bob Morgan Ltd=org / A: all / A: stands PERSON_1 signed. ORG_2 invoiced. ORG_2 received payment.
+## a replaced firm says nothing of the person in its name: who is called so in another form is still asked about
+A@1: doc Sabine Müller Ltd signed. Müllers left. / A: detect Sabine Müller / A: asks Sabine Müller Ltd|Müllers / A: replace Sabine Müller Ltd / A: asks Müllers / A: refused / A: all / A: = ORG_1 signed. PERSON_2 left.
+B@2: doc Maya Hart Ltd signed. The Harts left. / B: detect Maya Hart / B: replace Maya Hart Ltd / B: asks Harts / B: refused
+C@3: doc ООО «Лев Толстой» платит. Толстому дали. / C: detect Лев Толстой / C: replace ООО «Лев Толстой» / C: asks Толстому / C: refused
+-- also after Replace all
+D@4: doc Глеба Толстого & Глеб Толстой Ltd signed. Толстому left. / D: detect Глеба Толстого|Глеб Толстой / D: all / D: asks Толстому / D: refused
+-- and in another letter, also after a move
+E@5: doc Sabine Müller Ltd signed. / E: detect Sabine Müller / E: all / F@5: doc Müllers left. Müller came. / F: asks Müllers|Müller / F: refused
+G@0: doc Müllers left. / G: asks / G: move 5 / G: asks Müllers
+## the person in a replaced firm's name is never offered the firm's alias
+A@1: doc Ann Lee Ltd signed. / A: detect Ann Lee / A: all / B@1: doc Ann Lee came. / B: asks Ann Lee / B: all / B: = PERSON_2 came.
+## an ordinary word is nobody's because of a firm
+A@1: doc Ann Stone Ltd signed. The stone fell, and the stones. / A: detect Ann Stone / A: all / A: asks
+B@2: doc Stone Ltd signed. Stones fell. Green Ltd left. Greens grew. / B: detect Stone=org|Green=org / B: all / B: asks
+## Replace all leaves an ordinary word at a sentence start to the user beside a firm, too, and it stays asked about
+A@1: doc ООО «Лев Толстой» платит. Толстому дали. / A: detect Лев Толстой / A: all / A: stands ORG_1 платит. Толстому дали. / A: asks Толстому / A: refused / A: replace Толстому / A: = ORG_1 платит. PERSON_2 дали.
+## the person in a firm's name stays found where the user says which words are the firm's
+A@1: doc Ann Lee Ltd signed. Lees left. / A: detect Ann Lee / A: fix Ann Lee Ltd|Lee Ltd / A: asks Ann|Lee Ltd|Lees / A: replace Lee Ltd / A: replace Ann / A: stands PERSON_2 ORG_1 signed. Lees left. / A: asks Lees / A: refused
