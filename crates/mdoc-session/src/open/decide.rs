@@ -2,7 +2,7 @@
 use super::{Done, Is, Mention, OpenDocument, Spot, Undone, Who, Why, view::OnlyHere};
 use mdoc_pii::{
     Category,
-    rules::{At, Document, Left, Number, Project, Proposal, Refused, State, Whose},
+    rules::{At, Document, Left, Number, Project, Proposal, Refused, State, Whose, is_part},
 };
 use mdoc_vault::{Known, Vault};
 use std::ops::Range;
@@ -578,7 +578,8 @@ impl OpenDocument {
     }
 
     /// Points at each of `ranges`, and leaves as they are, with `keep`, the
-    /// other places with the same words that are asked about only because of it.
+    /// other places of the same name that are asked about only because of it,
+    /// with the same words or a part of them.
     pub fn point_at(
         &mut self,
         vault: Option<&Vault>,
@@ -603,15 +604,15 @@ impl OpenDocument {
             let asked = asked.iter().map(|one| (at(d, one), one));
             let (marked, mut others): (Vec<_>, Vec<_>) =
                 asked.partition(|(one, _)| here.iter().any(|mark| meet(mark, one)));
-            // "Maya Hart", asked about beside a marked "Maya", stays a question.
-            others.retain(|(one, _)| {
-                let same = |mark: &Range<usize>| {
-                    let mut place = vec![one.clone()];
-                    Project::alike(d, mark, &mut place);
-                    !place.is_empty()
+            // "Maya Hart", asked about beside a marked "Maya", stays a question,
+            // and so does somebody else's "Hart".
+            others.retain(|(at, one)| {
+                let same = |mark: &Proposal| {
+                    let person = mark.category == Category::Person;
+                    mark.whose == one.whose && is_part(&one.words, &mark.words, person)
                 };
-                !was.iter().any(|other| meet(other, one))
-                    && marked.iter().any(|(mark, _)| same(mark))
+                !was.iter().any(|other| meet(other, at))
+                    && marked.iter().any(|(_, mark)| same(mark))
             });
             let others: Vec<_> = (others.into_iter())
                 .map(|(_, one)| one.at.clone())

@@ -657,6 +657,13 @@ pub fn untitled(written: &str) -> String {
     Words::of(written).read
 }
 
+/// Whether `written` has the words of `name`, in any case form, or a part of
+/// them: "Lee" of "Ann Lee".
+pub fn is_part(written: &str, name: &str, person: bool) -> bool {
+    let (words, name) = (Words::of(written), Words::of(name));
+    words.same(&name) || words.within(&name, person)
+}
+
 /// A name's words, without its title, formatting and line breaks.
 #[derive(Clone, Debug, Default)]
 pub(super) struct Words {
