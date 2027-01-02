@@ -5760,7 +5760,7 @@ pub fn taken(steps: &[String], words: &str, number: Number) -> Result<(), String
     let mut asked = world.proposals(&letter);
     let one = asked.iter_mut().find(|p| p.words == words);
     one.expect("it is asked about").whose = Whose::Known(number);
-    fits_one(&mut world, &letter, &asked, &judge.stood, false)?;
+    fits_one(&world, &letter, &asked, &judge.stood, false)?;
     answered_there(&world, &letter, &asked)
 }
 
