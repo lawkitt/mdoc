@@ -340,21 +340,42 @@ fn what_is_right_is_no_broken_rule() {
         "A@0: doc AB-12 Ltd & AB-\\n12 LLP signed. Кузьма Петров-Водкин left. \
          / A: detect AB-12=case / A: all",
         // The answer about "Ann Lee" counts where the "Mr" before her is found with her.
-        "A@2: doc Lee Bob signed. Maria too. / A: type We met at Mr Ann Lee Hall. Mr Ann Lee paid, then to Mr Ann Lee Hall. / A: scan Mr Ann Lee Hall=other / A: scan Ann Lee / A: not Mr Ann Lee Hall#1 / A: not Mr Ann Lee#0 / A: scan Mr Ann Lee#0",
+        "A@2: doc Lee Bob signed. Maria too. \
+         / A: type We met at Mr Ann Lee Hall. Mr Ann Lee paid, then to Mr Ann Lee Hall. \
+         / A: scan Mr Ann Lee Hall=other / A: scan Ann Lee / A: not Mr Ann Lee Hall#1 \
+         / A: not Mr Ann Lee#0 / A: scan Mr Ann Lee#0",
         // So does one for a firm in which a part was answered since.
-        "A@2: doc - Bihan\\n- Bihan and Cмирнову\\nАнну / A: type Tenant Elmstead Ltd met Elmstead Ltd. / A: scan Elmstead Ltd / A: scan Tenant Elmstead Ltd / A: keep-one Tenant Elmstead Ltd#0 / A: not Elmstead Ltd#0 / A: scan Tenant Elmstead",
+        "A@2: doc - Bihan\\n- Bihan and Cмирнову\\nАнну \
+         / A: type Tenant Elmstead Ltd met Elmstead Ltd. / A: scan Elmstead Ltd \
+         / A: scan Tenant Elmstead Ltd / A: keep-one Tenant Elmstead Ltd#0 \
+         / A: not Elmstead Ltd#0 / A: scan Tenant Elmstead",
         // The hyphen that a line end cuts off is no letter of the name.
-        "A@2: doc Kind regards\\nLe Bihan\\nBarrow-\\nin-Furness\\n\\nBarrow-in-Furness left. / A: detect Le Bihan\\nBarrow- / A: all / A: give Le Bihan\\nBarrow-#0|1",
+        "A@2: doc Kind regards\\nLe Bihan\\nBarrow-\\nin-Furness\\n\\nBarrow-in-Furness left. \
+         / A: detect Le Bihan\\nBarrow- / A: all / A: give Le Bihan\\nBarrow-#0|1",
         // What nobody asked about before the last step is no loss of its Undo.
-        "A@1: doc **Tenant Harts** Barrow-in-Furness pays the ~~old ОРЛОВ\\nС В~~ ОРЛОВ С В rent, ==old Barrow-in-Furness== Ann Barrow-in-\\nFurness too. / A: detect Barrow-in-\\nFurness / A: fix Barrow-in-Furness|Harts** Barrow-in-Furness pays / A: double Ann Barrow-in-\\nFurness#0 / A: scan **Tenant / A: instead Barrow-in-Furness#0",
+        "A@1: doc **Tenant Harts** Barrow-in-Furness pays the ~~old ОРЛОВ\\nС В~~ ОРЛОВ С В rent, ==old Barrow-in-Furness== Ann Barrow-in-\\nFurness too. \
+         / A: detect Barrow-in-\\nFurness \
+         / A: fix Barrow-in-Furness|Harts** Barrow-in-Furness pays \
+         / A: double Ann Barrow-in-\\nFurness#0 / A: scan **Tenant \
+         / A: instead Barrow-in-Furness#0",
         // The "т" of "Harт" isn't both words of "Тамара Толстая".
-        "A@0: doc Hartу sat. On Monday **Harт agreed** to pay. Give Harт **Monday morning** off. / A: mark Harт#0 / A: after Ha|x / A: add Тамара Толстая / A: not Harт#0 / A: scan **Harт agreed** / A: rename Harт agreed#0|Contact person / A: move 1",
+        "A@0: doc Hartу sat. On Monday **Harт agreed** to pay. Give Harт **Monday morning** off. \
+         / A: mark Harт#0 / A: after Ha|x / A: add Тамара Толстая / A: not Harт#0 \
+         / A: scan **Harт agreed** / A: rename Harт agreed#0|Contact person / A: move 1",
         // "and A. L." and "A. L. and" are the same words.
-        "B@0: doc Paid by Тамару\u{200e}and A.\\nL.. Miss Антон Титов too. _A.\\nL._\u{200e}and. / B: detect A.\\nL._\u{200e}and / B: keep and A.\\nL#0",
+        "B@0: doc Paid by Тамару\u{200e}and A.\\nL.. Miss Антон Титов too. _A.\\nL._\u{200e}and. \
+         / B: detect A.\\nL._\u{200e}and / B: keep and A.\\nL#0",
         // An answer holds where the name comes into the Project's list later.
-        "A@2: doc > Cмирнова,\\n> Петров-\\n> Водкин\\n> 12 Harbour Street\\n\\nПетров-\\n> Водкин left. / A: scan Петров#1 / A: over Пет| / A: not Петров#0 / A: rename ров-\\n> Водкин#0|Contact person / A: add Александр Петров",
+        "A@2: doc > Cмирнова,\\n> Петров-\\n> Водкин\\n> 12 Harbour Street\\n\\nПетров-\\n> Водкин left. \
+         / A: scan Петров#1 / A: over Пет| / A: not Петров#0 \
+         / A: rename ров-\\n> Водкин#0|Contact person / A: add Александр Петров",
+        // A surname above a full name with it is a name of its own.
+        "A@0: doc Kind regards\\nПетров\\nИвана Петрова\\n\\nПетров left. / A: mark Петров#0 \
+         / A: not Ивана Петрова / A: detect Петров\\nИвана",
         // "Hart's" has the answer that "Hart" has there.
-        "A@1: doc Титов met Hart's. Maya Hart paid. / A: double nothing / A: scan Hart#1 / A: org Hart#0 / A: keep Hart#2 / A: mark Hart's. Maya / A: keep-one Hart's. Maya#0",
+        "A@1: doc Титов met Hart's. Maya Hart paid. / A: double nothing / A: scan Hart#1 \
+         / A: org Hart#0 / A: keep Hart#2 / A: mark Hart's. Maya \
+         / A: keep-one Hart's. Maya#0",
     ] {
         assert_eq!(search::play(&split(steps)), Ok(()), "{steps}");
     }
@@ -850,6 +871,19 @@ fn a_missing_question_is_a_broken_rule() {
             search::says_more(full, words),
             is_more,
             "{words:?} of {full:?}"
+        );
+    }
+    // A surname above a full name with it, and above another's.
+    for (words, after, is_two) in [
+        ("Петров\nИвана", " Петрова\n\nПетров left.", true),
+        ("Петров\nИвана", " Титова left.", false),
+        ("Петров\nИвана", " left.", false),
+        ("Петров Ивана", " Петрова left.", false),
+    ] {
+        assert_eq!(
+            world::surname_again(words, after),
+            is_two,
+            "{words:?}{after}"
         );
     }
     // Initials and the surname below them, where the text has them on one line.

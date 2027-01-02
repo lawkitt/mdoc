@@ -183,6 +183,22 @@ fn beside_a_name(text: &str, at: &Range<usize>) -> bool {
     }
 }
 
+/// Whether `words` are a Russian surname, a line end and a first name, and that
+/// surname goes on right `after` them in some case: "Петров" above "Ивана
+/// Петрова" is a name of its own, and a find over the line end is two.
+pub fn surname_again(words: &str, after: &str) -> bool {
+    let bare = |word: &str| word.trim_end_matches(['а', 'у']).to_owned();
+    let [first, _] = words.split('\n').collect::<Vec<_>>()[..] else {
+        return false;
+    };
+    let next = (after.strip_prefix(' ')).and_then(|rest| rest.split([' ', '\n']).next());
+    words.split_whitespace().count() == 2
+        && ["ов", "ец", "вц"]
+            .iter()
+            .any(|end| bare(first).ends_with(end))
+        && next.is_some_and(|next| bare(next) == bare(first))
+}
+
 /// Whether `words` are a Russian first name, a line end and a surname, and the
 /// same first name in some case goes on right `after` them.
 fn first_name_again(words: &str, after: &str) -> bool {
@@ -1214,7 +1230,8 @@ impl World {
             // A known limit, #2303 (seed 7070045872): "Антон\nТитов Антону Титову".
             // To go when the rule is fixed.
             let known = (over, on) == (2, 1) && first_name_again(words, after);
-            if over > on && !known {
+            let two = (over, on) == (2, 1) && surname_again(words, after);
+            if over > on && !known && !two {
                 return Err(Stop::Broken(format!("{words:?} is {over} names, not {on}")));
             }
         }
