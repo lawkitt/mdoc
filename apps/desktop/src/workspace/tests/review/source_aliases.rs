@@ -297,7 +297,11 @@ fn overlapping_places_are_rows_without_all(cx: &mut TestAppContext) {
     assert!(proposed(&view, cx).is_empty(), "nothing until a pick");
     // Two rows: a third step comes back to the first.
     choose(cx, Some(2));
-    assert_eq!(proposed(&view, cx), [("Lee Lee".into(), first)]);
+    // The last "Lee" is another name's, so it is asked about, too.
+    assert_eq!(
+        proposed(&view, cx),
+        [("Lee Lee".into(), first), ("Lee".into(), first + 8)]
+    );
 }
 
 /// Done when: text standing only inside a mention kept as written offers
