@@ -40,17 +40,16 @@ case = [
   # organization stays whole, as a lone surname would.
   { text = "Hartrow and Vensel LLP signed below.\nSignatories: Hartrow and Vensel", model = [["organization", "Hartrow and Vensel LLP"], ["organization", "Hartrow and Vensel", 1]], expect = [["Hartrow and Vensel LLP", "ORG"], ["Hartrow and Vensel", "ORG"]] },
   # A comma before the legal form: the list is still the firm's short name,
-  # with no model span over the firm's whole name; the wording spreads to the
-  # firm's name too.
-  { text = "Hartrow and Vensel, LLP signed.\nSignatories: Hartrow and Vensel", model = [["organization", "Hartrow and Vensel"]], expect = [["Hartrow and Vensel", "ORG"], ["Hartrow and Vensel", "ORG"]] },
-  # The firm's address after its form's own comma leaves the form.
-  { text = "Hartrow and Vensel, LLP, 18 Alder Road\nSignatories: Hartrow and Vensel", model = [["organization", "Hartrow and Vensel"]], expect = [["Hartrow and Vensel", "ORG"], ["Hartrow and Vensel", "ORG"]] },
+  # with no model span over the firm's whole name, which takes its form.
+  { text = "Hartrow and Vensel, LLP signed.\nSignatories: Hartrow and Vensel", model = [["organization", "Hartrow and Vensel"]], expect = [["Hartrow and Vensel, LLP", "ORG"], ["Hartrow and Vensel", "ORG"]] },
+  # The firm's address after its form's own comma stays out.
+  { text = "Hartrow and Vensel, LLP, 18 Alder Road\nSignatories: Hartrow and Vensel", model = [["organization", "Hartrow and Vensel"]], expect = [["Hartrow and Vensel, LLP", "ORG"], ["Hartrow and Vensel", "ORG"]] },
   # The model's span over the heading too: the firm's short name stays one
   # organization, the heading outside.
   { text = "Hartrow and Vensel LLP signed.\nSignatories: Hartrow and Vensel", model = [["organization", "Hartrow and Vensel LLP"], ["organization", "Signatories: Hartrow and Vensel"]], expect = [["Hartrow and Vensel LLP", "ORG"], ["Hartrow and Vensel", "ORG"]] },
   # A comma and "Co." still make a company's short name: that name alone stays
-  # an organization.
-  { text = "Hartrow, Co. signed.\nSignatories: Hartrow and Vensel", model = [["organization", "Hartrow and Vensel"]], expect = [["Hartrow", "ORG"], ["Hartrow", "ORG"], ["Vensel", "PERSON"]] },
+  # an organization, and one word is another name than it with its form.
+  { text = "Hartrow, Co. signed.\nSignatories: Hartrow and Vensel", model = [["organization", "Hartrow and Vensel"]], expect = [["Hartrow, Co", "ORG"], ["Hartrow", "ORG"], ["Vensel", "PERSON"]] },
   # A company holding one surname of a people list keeps only that name an
   # organization: the rest of the list are people.
   { text = "Hartrow Holdings Ltd appealed.\nSenators Hartrow and Vensel opposed it.", model = [["organization", "Hartrow Holdings Ltd"], ["organization", "Hartrow and Vensel"]], expect = [["Hartrow Holdings Ltd", "ORG"], ["Hartrow", "ORG"], ["Vensel", "PERSON"]] },
@@ -70,7 +69,7 @@ case = [
   { text = "Mrs Edda Brannock (C2) gave evidence, and C2 was cross-examined.", model = [["person", "Edda Brannock"], ["organization", "C2"]], expect = [["Edda Brannock", "PERSON"]] },
   # A surname the document writes with a legal form after it is the company's
   # short name.
-  { text = "Edda Ostley wrote. Later Ostley paid, as Ostley Ltd must.", model = [["person", "Edda Ostley"], ["organization", "Ostley", 1]], expect = [["Edda Ostley", "PERSON"], ["Ostley", "ORG"], ["Ostley", "ORG"]] },
+  { text = "Edda Ostley wrote. Later Ostley paid, as Ostley Ltd must.", model = [["person", "Edda Ostley"], ["organization", "Ostley", 1]], expect = [["Edda Ostley", "PERSON"], ["Ostley", "ORG"], ["Ostley Ltd", "ORG"]] },
 
   # #503: a cited case's party stays as a citation leaves it, whichever
   # category the model gave the surname (#561 is separate).

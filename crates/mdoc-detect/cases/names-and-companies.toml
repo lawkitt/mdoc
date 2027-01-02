@@ -230,7 +230,7 @@ case = [
   # "ПСК" no one.
   { text = "Исполнитель работ: Сергей Михайлович Уваров.\n\n| Этап | Исполнитель |\n|---|---|\n| 1 | СМУ |\n| 2 | ПСК |\n", model = [["person", "Сергей Михайлович Уваров"], ["organization", "СМУ"], ["organization", "ПСК"]], expect = [["Сергей Михайлович Уваров", "PERSON"], ["СМУ", "ORG"], ["ПСК", "ORG"]] },
   { text = "Signed off by Alice B. Carter.\n\n| Step | By |\n|---|---|\n| 1 | ABC |\n| 2 | DLA |\n", model = [["person", "Alice B. Carter"], ["organization", "ABC"], ["organization", "DLA"]], expect = [["Alice B. Carter", "PERSON"], ["ABC", "ORG"], ["DLA", "ORG"]] },
-  { text = "Ответственный исполнитель: Яков Викторович Ростов.\n\n| Этап | Исполнитель |\n|---|---|\n| 1 | ЯВР |\n| 2 | ЯВР |\n\nПодрядчик: ООО „ЯВР“.\n", model = [["person", "Яков Викторович Ростов"], ["organization", "ЯВР"], ["organization", "ЯВР", 1]], expect = [["Яков Викторович Ростов", "PERSON"], ["ЯВР", "ORG"], ["ЯВР", "ORG", 1], ["ЯВР", "ORG", 2]] },
+  { text = "Ответственный исполнитель: Яков Викторович Ростов.\n\n| Этап | Исполнитель |\n|---|---|\n| 1 | ЯВР |\n| 2 | ЯВР |\n\nПодрядчик: ООО „ЯВР“.\n", model = [["person", "Яков Викторович Ростов"], ["organization", "ЯВР"], ["organization", "ЯВР", 1]], expect = [["Яков Викторович Ростов", "PERSON"], ["ЯВР", "ORG"], ["ЯВР", "ORG", 1], ["ООО „ЯВР“", "ORG"]] },
   { text = "Ответственный исполнитель: Яков Викторович Ростов.\n\n| Этап | Исполнитель |\n|---|---|\n| 1 | ЯВР |\n| 2 | ЯВР |\n\nПодрядчик: ООО ‘ЯВР’.\n", model = [["person", "Яков Викторович Ростов"], ["organization", "ЯВР"], ["organization", "ЯВР", 1]], expect = [["Яков Викторович Ростов", "PERSON"], ["ЯВР", "ORG"], ["ЯВР", "ORG", 1], ["ЯВР", "ORG", 2]] },
   { text = "Ответственный исполнитель: Яков Викторович Ростов.\n\n| Этап | Исполнитель |\n|---|---|\n| 1 | ЯВР |\n| 2 | ЯВР |\n\nПодрядчик: ООО 'ЯВР'.\n", model = [["person", "Яков Викторович Ростов"], ["organization", "ЯВР"], ["organization", "ЯВР", 1]], expect = [["Яков Викторович Ростов", "PERSON"], ["ЯВР", "ORG"], ["ЯВР", "ORG", 1], ["ЯВР", "ORG", 2]] },
 
@@ -358,10 +358,10 @@ case = [
   # form or definition beside it: the model's label alone is no evidence, and
   # the review's conflict rules choose.
   { text = "Pellam Bank sued. The court awarded Pellam attorney’s fees and Pellam’s costs.", model = [["organization", "Pellam Bank"], ["person", "Pellam", 1], ["person", "Pellam’s"]], expect = [["Pellam Bank", "ORG"], ["Pellam", "ORG", 1], ["Pellam", "ORG", 2]] },
-  # A team's name in capitals elsewhere with its legal form beside it (the
-  # model leaves "LLC" out); a short name a firm's definition gives; a Russian
+  # A team's name in capitals elsewhere with its legal form, which the model
+  # leaves out; a short name a firm's definition gives; a Russian
   # one after «далее».
-  { text = "BRINDLE HARRIERS LLC sponsor the cup. Brindle Harriers fans attend. Stewarts Law LLP (“Stewarts”) acted; Stewarts wrote.", model = [["organization", "BRINDLE HARRIERS"], ["person", "Brindle Harriers"], ["organization", "Stewarts Law LLP"], ["person", "Stewarts", 2]], expect = [["BRINDLE HARRIERS", "ORG"], ["Brindle Harriers", "ORG"], ["Stewarts Law LLP", "ORG"], ["Stewarts", "ORG", 1], ["Stewarts", "ORG", 2]] },
+  { text = "BRINDLE HARRIERS LLC sponsor the cup. Brindle Harriers fans attend. Stewarts Law LLP (“Stewarts”) acted; Stewarts wrote.", model = [["organization", "BRINDLE HARRIERS"], ["person", "Brindle Harriers"], ["organization", "Stewarts Law LLP"], ["person", "Stewarts", 2]], expect = [["BRINDLE HARRIERS LLC", "ORG"], ["Brindle Harriers", "ORG"], ["Stewarts Law LLP", "ORG"], ["Stewarts", "ORG", 1], ["Stewarts", "ORG", 2]] },
   { text = "ООО «Кедр» (далее — «Кедр») поставило товар. Счёт выставил Кедр.", model = [["organization", "ООО «Кедр»"], ["person", "Кедр", 2]], expect = [["ООО «Кедр»", "ORG"], ["Кедр", "ORG", 1], ["Кедр", "ORG", 2]] },
 
   # #548 guards: people who share a company's word stay people.

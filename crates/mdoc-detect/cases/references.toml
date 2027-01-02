@@ -9,10 +9,10 @@ case = [
   # Uncertain labels, short real names, other code series and real identifiers
   # stay: the cost of losing a real value is higher.
   { text = "C1 met D12 and R2.", model = [["organization", "C1"]], present = ["C1"] },
-  { text = "The claimant is C1 Ltd.", model = [["organization", "C1"]], present = ["C1"] },
+  { text = "The claimant is C1 Ltd.", model = [["organization", "C1"]], expect = [["C1 Ltd", "ORG"]] },
   { text = "Penrow (C100) called C1.", model = [["organization", "C1"]], present = ["C1"] },
   { text = "The product C1 arrived.", model = [["organization", "C1"]], present = ["C1"] },
-  { text = "Claimant C1 Ltd called C1.", model = [["organization", "C1"]], present = ["C1"] },
+  { text = "Claimant C1 Ltd called C1.", model = [["organization", "C1"]], expect = [["C1 Ltd", "ORG"], ["C1", "ORG"]] },
   { text = "Defendant C1, Inc called C1.", model = [["organization", "C1"]], present = ["C1, Inc"] },
   # "C1, Inc" with its legal form (#502).
   { text = "Claimant C1 called C1.", model = [["organization", "C1"]], expect = [] },

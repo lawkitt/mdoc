@@ -468,6 +468,13 @@ impl<'a> Seen<'a> {
         finds.iter().filter(half).map(|at| (*at).clone()).collect()
     }
 
+    /// Whether another document has somebody of these very words, also undecided.
+    pub(super) fn says(&self, words: &Words) -> bool {
+        let person = |one: &SaidBy| !one.here && one.category == Category::Person;
+        self.said_by(true)
+            .any(|one| person(&one) && one.words.same(words))
+    }
+
     /// All that anybody is called in the Project, or that was found.
     fn wordings(&self) -> Vec<(Rc<Words>, Category)> {
         self.all_known(true).wordings
@@ -642,6 +649,19 @@ impl<'a> Seen<'a> {
             .filter(|find| !decided.is_left_firm(&find.range, find.category, &decided.over))
             .cloned()
             .collect();
+        let names = known.iter().map(|(range, ..)| range);
+        let names = names.chain(self.open.finds.iter().map(|find| &find.range));
+        let names: Vec<Range<usize>> = names.cloned().collect();
+        let people = self.open.finds.iter();
+        let people: Vec<_> = (people.filter(|find| find.category == Category::Person))
+            .map(|find| &find.range)
+            .collect();
+        let by_person = ByPlace::of(people.iter().copied());
+        // Whether a scan found a person in a part of `range`.
+        let person_in = |range: &Range<usize>| {
+            let mut near = (by_person.touched(range).into_iter()).map(|at| people[at]);
+            near.any(|at| range.start <= at.start && at.end <= range.end && at != range)
+        };
         let mut said = HashSet::new();
         for (range, category, lone, who) in known {
             let covered =
@@ -658,31 +678,40 @@ impl<'a> Seen<'a> {
                 if covered(&range) {
                     continue;
                 }
-                // A scan's own find ends where the scan says.
-                let scanned = || self.open.finds.iter().any(|f| overlap(&f.range, &range));
-                let range = match category {
-                    Category::Organization if !scanned() => {
-                        let wide = firm::with_form(&self.open.text, range.clone());
-                        // Not from a heading into the text below it.
-                        let one = self.text.takes_alias(&wide).is_ok();
-                        if one { wide } else { range }
+                // "Hart" of a "Daniel Hart" that nobody found.
+                let near = (category == Category::Person && lone)
+                    .then(|| self.half_of(&range))
+                    .flatten()
+                    .filter(|near| {
+                        !self.text.past_format(near, &range)
+                            && self.text.takes_alias(near).is_ok()
+                            && !covered(near)
+                            && !self.left_beside(near, &range)
+                            && !self.found_alone(&range, near, &wordings)
+                    });
+                let firm = self.firm_around(&range, near.as_ref(), category, &names);
+                match (firm.filter(|firm| !decided.is_answered(firm)), near) {
+                    (Some(firm), _) => found.push(firm),
+                    (None, Some(near)) => hints.push((range, Span::new(near, category))),
+                    (None, None) => {
+                        // "Ann Lee" beside "Ann Lee Ltd" is the person of whom a
+                        // scan found "Lee" there, not the firm without its form,
+                        // but where that firm is known without it, too.
+                        let words = &self.open.text[range.clone()];
+                        let bare = category == Category::Organization
+                            && !words.contains('&')
+                            && !firm::has_form(words)
+                            && person_in(&range)
+                            && who
+                                .iter()
+                                .all(|at| firm::has_form(&decided.said[*at].words.written));
+                        let category = match bare {
+                            true => Category::Person,
+                            false => category,
+                        };
+                        found.push(Span::new(range, category));
                     }
-                    _ => range,
-                };
-                if category == Category::Person
-                    && lone
-                    && let Some(near) = self.half_of(&range)
-                    && !self.text.past_format(&near, &range)
-                    && self.text.takes_alias(&near).is_ok()
-                    && !covered(&near)
-                    && !self.left_beside(&near, &range)
-                    && !self.found_alone(&range, &near, &wordings)
-                {
-                    // "Hart" of a "Daniel Hart" that nobody found.
-                    hints.push((range, Span::new(near, category)));
-                    continue;
                 }
-                found.push(Span::new(range, category));
             }
         }
         // A name found whole is no half of another: a word inside it is its
@@ -826,9 +855,54 @@ impl<'a> Seen<'a> {
                 taken.push((rest, blocked));
             }
         }
+        // The "'s" left beside the alias of "Hart's" is nobody.
+        taken.retain(|(find, _)| {
+            let all = self.open.text[..find.range.end].strip_suffix(['s', 'S']);
+            let owner = all.and_then(|all| all.strip_suffix(['\'', '’']));
+            let owner = owner.filter(|owner| owner.ends_with(char::is_alphanumeric));
+            owner.is_none_or(|owner| find.range.start < owner.len())
+        });
         taken.sort_by_key(|(find, _)| find.range.start);
         self.one_category(&mut taken);
         taken
+    }
+
+    /// The firm that the name at `range` is in, with its legal form: "Lee Ltd"
+    /// of a known "Lee", "ООО «Кравец»". `near`: the name that it is half of,
+    /// the "Bob Lee" of "Bob Lee Ltd".
+    fn firm_around(
+        &self,
+        range: &Range<usize>,
+        near: Option<&Range<usize>>,
+        category: Category,
+        names: &[Range<usize>],
+    ) -> Option<Span> {
+        let person = match category {
+            Category::Person => true,
+            Category::Organization => false,
+            _ => return None,
+        };
+        let text = &self.open.text;
+        let whole = |word| firm::whole(&self.text, text, names, word);
+        let wide = firm::around(text, near.unwrap_or(range), person, whole)?;
+        // "Row Limited" beside a replaced "Elm" is all that is left of the name.
+        let untouched = !(self.open.marks.iter())
+            .any(|mark| mark.name().is_some() && overlap(&mark.range, &wide));
+        // Not over what the user corrected, nor into another find.
+        let has = |a: &Range<usize>, b: &Range<usize>| a.start <= b.start && b.end <= a.end;
+        let stops = |find: &Span| {
+            let other = !has(&wide, &find.range) && !has(&find.range, &wide);
+            // What was found or marked just there ends where that says, but for
+            // the lone word that is only half of a name, and the "Maria" that is
+            // found in "Maria van Dyke" as the person's.
+            let just = near.is_none() || find.range != *range;
+            let part = (person || untouched) && !has(&find.range, range);
+            overlap(&find.range, &wide) && other || just && !part && overlap(&find.range, range)
+        };
+        let fixed = self.text.corrected.iter().any(|at| overlap(at, &wide));
+        let taken = self.open.finds.iter().any(stops);
+        (wide != *range && !fixed && !taken && self.text.takes_alias(&wide).is_ok())
+            .then(|| Span::new(wide, Category::Organization))
     }
 
     /// The same words have one category in a document: that of a place the

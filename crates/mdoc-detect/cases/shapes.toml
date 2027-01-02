@@ -59,9 +59,9 @@ case = [
   { text = "Об этом рассказал «Иван Петров».", model = [["person", "Иван Петров"]], expect = [["Иван Петров", "PERSON"]] },
   { text = "в команде играл «Иван Петров» и", model = [["person", "Иван Петров"]], expect = [["Иван Петров", "PERSON"]] },
   { text = "его друг Марк «Сокол» в", model = [["person", "Сокол"]], expect = [["Сокол", "PERSON"]] },
-  # A company named after a person is the ORG span's; the person span stays
-  # rather than leave the name unproposed.
-  { text = "ООО «Вера Снегирь» в", model = [["person", "Вера Снегирь"]], expect = [["Вера Снегирь", "PERSON"]] },
+  # A company named after a person is a company, also where the model finds the
+  # person only (#2275).
+  { text = "ООО «Вера Снегирь» в", model = [["person", "Вера Снегирь"]], expect = [["ООО «Вера Снегирь»", "ORG"]] },
   { text = "коллегии «Вера Снегирь» в", model = [["person", "Вера Снегирь"]], expect = [["Вера Снегирь", "PERSON"]] },
   # A work, a product or a company named in «» is no person.
   { text = "роман «Анна Каренина» в", model = [["person", "Анна Каренина"]], expect = [] },

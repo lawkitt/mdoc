@@ -1265,7 +1265,7 @@ struct Placed {
 }
 
 /// What makes one word of two, or a word of a name and an ending.
-const HYPHENS: [char; 5] = ['-', '\'', '’', '\u{2010}', '\u{2011}'];
+pub(super) const HYPHENS: [char; 5] = ['-', '\'', '’', '\u{2010}', '\u{2011}'];
 /// What stands between a line end and the next word, in a quoted mail too.
 const LINE_START: [char; 5] = ['\n', '\r', ' ', '\t', '>'];
 

@@ -4,9 +4,12 @@ use super::{
     open::Span,
     records::Number,
     whose::{Asked, Seen, Who},
-    words::{Words, ranges},
+    words::{Text, Words, ranges},
 };
-use crate::{Category, legal_forms::form_at};
+use crate::{
+    Category,
+    legal_forms::{form_at, is_short},
+};
 use std::{
     collections::{BTreeSet, HashMap},
     ops::Range,
@@ -177,59 +180,209 @@ pub(super) fn only_form(text: &str) -> bool {
     form_at(&words, false).is_some_and(|(_, n)| n == own)
 }
 
-/// The known firm at `range` of `text` with the forms beside it: "Elm Row" of
-/// "Elm Row LLP" may be another one than "Elm Row Ltd".
-pub(super) fn with_form(text: &str, range: Range<usize>) -> Range<usize> {
-    const OPEN: [char; 4] = ['«', '"', '“', '„'];
-    const CLOSE: [char; 4] = ['»', '"', '”', '“'];
-    let named = Words::of(&text[range.clone()]).firm();
-    if named.is_none_or(|firm| firm.lone || !firm.forms.is_empty()) {
-        return range;
+/// The firm that `range` of `text`, a known or found name, is part of: the name
+/// with the legal form right beside it, and all that stands in quotes with it
+/// there. `person`: it is a person's, so the form must stand closer. `whole`:
+/// the name that a word belongs to.
+pub(super) fn around(
+    text: &str,
+    range: &Range<usize>,
+    person: bool,
+    whole: impl Fn(Range<usize>) -> Range<usize>,
+) -> Option<Range<usize>> {
+    let (at, words) = pieces(&text[range.clone()]);
+    let (left, forms) = bare(&text[range.clone()], &at, &words);
+    let left = at.get(left)?;
+    let core = range.start + left.first()?.start..range.start + left.last()?.end;
+    if !forms.is_empty() {
+        // "Lee Limited", taken for a person's, or "Lee GmbH" before "& Co. KG".
+        let wide = with_form(text, core.clone(), person)
+            .or_else(|| with_form(text, quoted(text, &core)?, person))?;
+        let has = wide.start <= range.start && range.end <= wide.end;
+        return (has && (person || wide != *range)).then_some(wide);
     }
-    // Over a line break, but not into the next paragraph.
-    let beside = |gap: &str, marks: &[char]| {
+    // "Lee Ltd has paid", said in quotes, is no name as a whole.
+    let name = with_form(text, joined(text, range, whole), person);
+    name.or_else(|| with_form(text, quoted(text, range)?, person))
+}
+
+/// `core` with the legal form right beside it.
+fn with_form(text: &str, core: Range<usize>, person: bool) -> Option<Range<usize>> {
+    let beside = |gap: &str, comma: bool| {
+        let lines = gap.matches('\n').count();
+        let blank = |c: char| c.is_whitespace() || comma && c == ',';
         gap.contains(char::is_whitespace)
-            && gap.matches('\n').count() < 2
-            && gap.chars().all(|c| c.is_whitespace() || marks.contains(&c))
+            && lines < if person { 1 } else { 2 }
+            && gap.chars().all(blank)
     };
-    let mut wide = range.clone();
+    let mut end = core.end;
     loop {
-        let after = beyond(text, wide.end, true);
+        let after = beyond(text, end, true);
         let (at, words) = pieces(after);
-        // "Elm Row inc VAT".
-        let form = form_at(&words, false).filter(|_| words[0] != "inc");
-        let marks: &[char] = match wide.end == range.end {
-            true => &[',', '»', '"', '”', '“'],
-            false => &[',', '.'],
+        let Some((_, n)) = form_at(&words, false) else {
+            break;
         };
-        match form {
-            Some((_, n)) if beside(&after[..at[0].start], marks) => wide.end += at[n - 1].end,
-            _ => break,
+        // "Elm Row inc VAT", and "ИП" is the person himself.
+        if words[0] == "inc" || person && words[0] == "ИП" {
+            break;
+        }
+        let gap = &after[..at[0].start];
+        let gap = if end == core.end {
+            gap
+        } else {
+            gap.trim_start_matches('.')
+        };
+        let to = end + at[n - 1].end;
+        if !beside(gap, !person || end != core.end) || goes_on(text, to, &words[0]) {
+            break;
+        }
+        end = to;
+    }
+    if end != core.end {
+        return Some(core.start..partnership(text, end));
+    }
+    let before = beyond(text, core.start, false);
+    let (at, words) = pieces(before);
+    let (_, n) = form_at(&words, true)?;
+    let first = &words[words.len() - n];
+    // "Director of Elm Row Ltd Ann Lee": a Latin form stands after its name.
+    let gap = &before[at[at.len() - 1].end..];
+    (!first.is_ascii() && !(person && first == "ИП") && beside(gap, false))
+        .then(|| core.start - before.len() + at[at.len() - n].start..core.end)
+}
+
+/// Where the form that ends at `end` is over: "Lorenz GmbH" is another firm than
+/// "Lorenz GmbH & Co. KG".
+fn partnership(text: &str, end: usize) -> usize {
+    let blank = |c: char| c.is_whitespace() && c != '\n';
+    let tail = || {
+        let after = text[end..].trim_start_matches(|c| c == '.' || blank(c));
+        let after = after.strip_prefix('&')?.trim_start_matches(blank);
+        let after = after.strip_prefix("Co").or(after.strip_prefix("CO"))?;
+        let kg = after.strip_prefix('.').unwrap_or(after);
+        kg.trim_start_matches(blank).strip_prefix("KG")
+    };
+    let rest = tail().filter(|rest| !rest.starts_with(char::is_alphanumeric));
+    rest.map_or(end, |rest| text.len() - rest.len())
+}
+
+/// The name at `range` with those that "&" joins to it, each as `whole` as it
+/// is: "Lee & Sons", "Ann Lee & Bob Hart". A legal form ends the name before
+/// "&": "Elm Row Ltd & Bob Hart Ltd" are two.
+fn joined(
+    text: &str,
+    range: &Range<usize>,
+    whole: impl Fn(Range<usize>) -> Range<usize>,
+) -> Range<usize> {
+    let Range { mut start, mut end } = *range;
+    // "Petrov-Vodkin", "O'Connor"; one that a line end parts is not read here.
+    let letter = |c: char| c.is_alphanumeric() || ['-', '‑', '\'', '’'].contains(&c);
+    let name = |at: &Range<usize>| {
+        text[at.clone()].starts_with(char::is_uppercase)
+            && !text[..at.start].trim_end().ends_with(['-', '‑'])
+            && !text[at.clone()].ends_with(['-', '‑'])
+    };
+    // No firm has more names than these.
+    let mut left = MOST_NAMES;
+    while let Some(before) = text[..start].strip_suffix(" & ") {
+        left -= 1;
+        if left == 0 {
+            return range.clone();
+        }
+        let from = before.trim_end_matches(letter).len();
+        let marks = before[from..].len() - before[from..].trim_start_matches(['\'', '’']).len();
+        let one = from + marks..before.len();
+        if !name(&one) || only_form(&text[one.clone()]) {
+            break;
+        }
+        start = whole(one).start;
+    }
+    while let Some(after) = text[end..].strip_prefix(" & ") {
+        left -= 1;
+        if left == 0 {
+            return range.clone();
+        }
+        let from = text.len() - after.len();
+        let one = from..text.len() - after.trim_start_matches(letter).len();
+        if !name(&one) {
+            break;
+        }
+        // "Lee & Co. Ltd", "Lee & Co & Sons Ltd": no name of its own.
+        if text[one.clone()].eq_ignore_ascii_case("co") {
+            end = one.end + usize::from(text[one.end..].starts_with('.'));
+            continue;
+        }
+        let all = whole(one);
+        end = all.end;
+        if has_form(&text[all]) {
+            break;
         }
     }
-    let opened = text[..range.start].chars().next_back();
-    if text[range.end..wide.end].starts_with(CLOSE)
-        && let Some(open) = opened.filter(|c| OPEN.contains(c))
-    {
-        wide.start -= open.len_utf8();
-    }
-    if wide != range {
-        return wide;
-    }
-    let before = beyond(text, range.start, false);
-    let (at, words) = pieces(before);
-    let Some((_, n)) = form_at(&words, true) else {
-        return range;
-    };
-    let gap = &before[at[at.len() - 1].end..];
-    if !beside(gap, &OPEN) {
-        return range;
-    }
-    let close = |c: &char| gap.contains(OPEN) && CLOSE.contains(c);
-    let close = text[range.end..].chars().next().filter(close);
-    let start = range.start - before.len() + at[at.len() - n].start;
-    start..range.end + close.map_or(0, char::len_utf8)
+    start..end
 }
+
+/// The one of `names` that `word` is in, or the one that it is half of.
+pub(super) fn whole(
+    text: &Text,
+    source: &str,
+    names: &[Range<usize>],
+    word: Range<usize>,
+) -> Range<usize> {
+    let has = |at: &&Range<usize>| at.start <= word.start && word.end <= at.end;
+    let known = names.iter().filter(has).max_by_key(|at| at.len()).cloned();
+    let half = || {
+        text.half_of(&word)
+            .filter(|at| !has_form(&source[at.clone()]))
+    };
+    known
+        .filter(|at| *at != word)
+        .or_else(half)
+        .unwrap_or(word.clone())
+}
+
+/// Whether the `form` that ends at `at` is the next name's: "ООО «Ромашка»"
+/// after "Анна Кравец", and "Company Secretary", as it is spelled out.
+fn goes_on(text: &str, at: usize, form: &str) -> bool {
+    let next = &text[at..];
+    // "Co-Director" has no form in it; "Ltd's" has.
+    if next.starts_with(['-', '‑']) {
+        return true;
+    }
+    if let Some(rest) = next.strip_prefix(['\'', '’']) {
+        let ending = rest.split(|c: char| !c.is_alphanumeric()).next();
+        return !matches!(ending, Some("" | "s" | "S"));
+    }
+    let own = next.trim_start_matches([' ', '\u{a0}']);
+    let long = !is_short(form) || !form.is_ascii();
+    own.len() < next.len()
+        && (!form.is_ascii() && own.starts_with(['«', '"', '“', '„'])
+            || long && own.starts_with(char::is_uppercase))
+}
+
+/// The quotation on one line that `range` stands in, with its marks.
+fn quoted(text: &str, range: &Range<usize>) -> Option<Range<usize>> {
+    let pairs = [('«', "»"), ('“', "”"), ('„', "“”"), ('"', "\"")];
+    let from = text.floor_char_boundary(range.start.saturating_sub(QUOTED));
+    let to = text.floor_char_boundary(range.end + QUOTED);
+    let before = text[from..range.start].rsplit('\n').next()?;
+    let after = text[range.end..to].split('\n').next()?;
+    pairs.iter().find_map(|(open, close)| {
+        let from = before.rfind(*open)?;
+        let inside = &before[from + open.len_utf8()..];
+        // An odd one opens where both marks are the same.
+        let opens = *open != '"' || before.matches('"').count() % 2 == 1;
+        let (to, mark) = after.match_indices(|c| close.contains(c)).next()?;
+        // Neither a quotation in another one, nor over a table's cells.
+        let marks = ['«', '»', '“', '”', '„', '"', '|'];
+        let plain = !inside.contains(marks) && !after[..to].contains(marks);
+        (opens && plain).then(|| range.start - before.len() + from..range.end + to + mark.len())
+    })
+}
+
+/// As far as a line is looked through for quotation marks, in bytes.
+const QUOTED: usize = 10_000;
+/// As many names "&" joins to one.
+const MOST_NAMES: usize = 8;
 
 /// The text just before or `after` the place `at`, as far as the longest form
 /// goes.
@@ -249,7 +402,7 @@ fn beyond(text: &str, at: usize, after: bool) -> &str {
 
 impl Seen<'_> {
     /// Whether somebody of the Project has these words as a full name.
-    fn is_person(&self, words: &Words) -> bool {
+    pub(super) fn is_person(&self, words: &Words) -> bool {
         let people = self.full.iter().filter(|(n, _)| self.names.is_person(**n));
         people
             .flat_map(|(_, full)| full)

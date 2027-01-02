@@ -92,7 +92,7 @@ case = [
   # A line between the quotes.
   # Three levels.
   { text = "Истец ООО «Альфа «Бета «Кедр»»» обратился в суд.", model = [["organization", "Кедр"]], expect = [["Кедр", "ORG"]] },
-  { text = "He called it \"the \"Acme\" deal\" at Acme Ltd.", model = [["organization", "Acme"]], expect = [["Acme", "ORG"], ["Acme", "ORG"]] },
+  { text = "He called it \"the \"Acme\" deal\" at Acme Ltd.", model = [["organization", "Acme"]], expect = [["Acme", "ORG"], ["Acme Ltd", "ORG"]] },
 
   # Nested quotes that are prose, a generic legal form before a quotation,
   # markup, a table's cells and over-long names are left as they were before
