@@ -7,8 +7,8 @@ mod search;
 #[path = "rules/world.rs"]
 mod world;
 
-use mdoc_pii::Category;
 use mdoc_pii::rules::{Document, Documents, Find, Names, Numbers, Project, Way};
+use mdoc_pii::{Category, Detection, Recognizer};
 use std::sync::atomic::{AtomicUsize, Ordering};
 use world::World;
 
@@ -68,7 +68,7 @@ fn every_fixed_case_holds() {
         .into_iter()
         .unzip();
     let (cases, bad) = (counts.iter().sum::<usize>(), bad.concat());
-    assert_eq!(cases, 149 + 780);
+    assert_eq!(cases, 149 + 829);
     assert!(
         bad.is_empty(),
         "{} of {cases} fail:\n{}",
@@ -336,6 +336,9 @@ fn what_is_right_is_no_broken_rule() {
         "A@0: doc Mr Daniel Hart paid. / A: scan Daniel Hart \
          / A: fix Daniel Hart|Mr Daniel Hart / A: mark Hart / A: not Mr Daniel \
          / A: scan Daniel Hart paid",
+        // A case number before "Ltd" is no firm.
+        "A@0: doc AB-12 Ltd & AB-\\n12 LLP signed. Кузьма Петров-Водкин left. \
+         / A: detect AB-12=case / A: all",
     ] {
         assert_eq!(search::play(&split(steps)), Ok(()), "{steps}");
     }
@@ -476,6 +479,138 @@ fn a_missing_question_is_a_broken_rule() {
         let said = search::unmarked(&split(steps));
         let is_seen = (said.as_ref()).is_err_and(|why| why.contains("is still no name"));
         assert!(is_seen, "{steps}: {said:?}");
+    }
+    // A person's alias, or another firm's, before a legal form.
+    for (steps, why) in [
+        (
+            "A@1: doc Ann Lee sat. / B@1: doc Lee Ltd paid. / A: scan Ann Lee / A: all \
+             / B: mark Lee / B: all",
+            "is a person",
+        ),
+        (
+            "A@1: doc Elm Row Ltd sat. / B@1: doc Elm Row LLP paid. / A: mark Elm Row=org \
+             / A: all / B: mark Elm Row=org / B: all",
+            "are of one firm",
+        ),
+        // Also beside a case number that stands so.
+        (
+            "A@1: doc Elm Row Ltd sat. / B@1: doc Elm Row LLP, AB-12 Ltd & AB-12 LLP paid. \
+             / A: mark Elm Row=org / A: all / B: detect AB-12=case / B: mark Elm Row=org / B: all",
+            "\"Elm Row\" are of one firm",
+        ),
+        // One end of a known name, and what starts with another firm's form.
+        (
+            "A@1: doc Ann Lee sat. / B@1: doc Ann Lee & Bob Hart Ltd signed. / A: scan Ann Lee \
+             / A: all / B: mark Lee & Bob Hart Ltd=org / B: all",
+            "takes half of \"Ann Lee\"",
+        ),
+        (
+            "A@1: doc Elm Row Ltd & Bob Hart LLP signed. / A: mark Ltd & Bob Hart LLP=org \
+             / A: all",
+            "takes another firm's form",
+        ),
+        (
+            "A@1: doc Elm Row Ltd \"Ann Lee has paid\" today. \
+             / A: mark Ltd \"Ann Lee has paid\"=org / A: all",
+            "takes another firm's form",
+        ),
+    ] {
+        let said = search::joined(&split(steps));
+        let is_seen = (said.as_ref()).is_err_and(|said| said.contains(why));
+        assert!(is_seen, "{steps}: {said:?}");
+    }
+    // A mark that begins with a form says nothing of the other places, and
+    // "Same as…" nothing of another Project.
+    for (steps, why) in [
+        (
+            "A@1: doc Ann Lee sat. / B@1: doc Lee Ltd paid. Elm Row Ltd & Bob Hart left. \
+             / A: scan Ann Lee / A: all / B: mark Ltd & Bob Hart=org / B: mark Lee / B: all",
+            "is a person",
+        ),
+        (
+            "A@1: doc Ann Lee sat. / B@1: doc Hart Ltd paid. Lee Ltd left. / A: scan Ann Lee \
+             / A: all / B: mark Lee / B: all / B: scan Ltd=org",
+            "is a person",
+        ),
+        (
+            "A@1: doc Hart Ltd met Elm Row Ltd and Elm Row LLP. \
+             / A: detect Elm Row Ltd=org|Elm Row LLP=org / A: all / A: scan Ltd=org \
+             / A: give Elm Row LLP#0|1",
+            "are of one firm",
+        ),
+        (
+            "A@1: doc Ann Lee Ltd met Bob Hart. / A: detect Ann Lee Ltd=org|Bob Hart / A: all \
+             / A: same Ann Lee Ltd#0|Bob Hart#0 / C@2: doc Ann Lee sat. / D@2: doc Lee Ltd paid. \
+             / C: scan Ann Lee / C: all / D: mark Lee / D: all",
+            "is a person",
+        ),
+    ] {
+        let said = search::joined_beside(&split(steps));
+        let is_seen = (said.as_ref()).is_err_and(|said| said.contains(why));
+        assert!(is_seen, "{steps}: {said:?}");
+    }
+    // A Fix gives a firm's name to the firm with its form, not to a longer one.
+    let steps = split(
+        "A@1: doc ООО «Северный мост» met Daniel. ООО «Северный мост» left. So ООО «Северный \
+         мост Юг» came. / A: detect ООО «Северный мост»=org|ООО «Северный мост Юг»=org / A: all \
+         / A: fix ООО «Северный мост»#1|мост» / A: fix мост|«Северный мост»",
+    );
+    for (number, is_seen) in [(3, false), (2, true)] {
+        let said = search::fixed_as(&steps, number);
+        let is_it = said.as_ref().is_err_and(|said| said.contains("Fix took"));
+        assert_eq!(is_it, is_seen, "{number}: {said:?}");
+    }
+    // Only the person in a firm's name may still be found under an alias.
+    for (steps, words, category, is_seen) in [
+        (
+            "A: doc Ann Lee Ltd sat. / A: scan Ann Lee Ltd=org / A: all",
+            "Ann Lee",
+            Category::Person,
+            false,
+        ),
+        (
+            "A: doc Ann Lee Ltd sat. / A: scan Ann Lee Ltd=org / A: all",
+            "Ann Lee",
+            Category::Organization,
+            true,
+        ),
+        (
+            "A: doc Ann Lee Ltd sat. / A: scan Ann Lee Ltd=org / A: all",
+            "Ann Lee Ltd",
+            Category::Person,
+            true,
+        ),
+        (
+            "A: doc Ann Lee sat. / A: scan Ann Lee / A: all",
+            "Ann",
+            Category::Person,
+            true,
+        ),
+    ] {
+        let said = search::still_found(&split(steps), words, category);
+        let is_it = said
+            .as_ref()
+            .is_err_and(|said| said.contains("was decided"));
+        assert_eq!(is_it, is_seen, "{steps}, {words}: {said:?}");
+    }
+    // Nor may anybody else be called what one was given.
+    let steps = "A@1: doc Elm Row Ltd \"Ann Lee has paid Bob Hart. / A: scan Bob Hart \
+                 / A: scan Ltd \"Ann Lee has / A: all";
+    let given = search::with_form_of(&split(steps), "Ltd \"Ann Lee has");
+    assert_eq!(given.len(), 1, "{given:?}");
+    // A form alone in the next line, as the model read it, and as the user listed it.
+    for (recognizer, is_below) in [(Recognizer::Model, true), (Recognizer::UserList, false)] {
+        let one = Detection {
+            range: 0..7,
+            category: Category::Person,
+            score: 1.0,
+            recognizer,
+        };
+        assert_eq!(
+            world::form_below(&one, "Row\nLLP"),
+            is_below,
+            "{recognizer:?}"
+        );
     }
     // Only one half of a name over a line end, where the user marked none.
     for steps in [

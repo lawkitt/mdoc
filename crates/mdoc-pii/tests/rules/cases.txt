@@ -1,5 +1,5 @@
 The fixed cases of the names rebuild (#2170): 149 of the test model's 168, and
-780 on real words. `##` starts a case with an empty Vault, `--` goes on in the
+829 on real words. `##` starts a case with an empty Vault, `--` goes on in the
 one before. Steps stand in lines, or on one line with " / " between them;
 `world.rs` says what each does. `A@2` is a letter of Project 2,
 `A@0` an Unfiled one, `A` one of Project 1. `=` is what leaves, checked and recorded; `stands` the stored text.
@@ -1011,18 +1011,18 @@ A: doc Отдать Анне Smith. Иван Smith ушёл. Дело Smith за
 ## 2088 the same full name in two places, one of them replaced in part, is one person
 A@0: doc Mr Ann Lee came. / A: scan Lee / A: all / A: type So Mr Ann Lee ran. / A: scan Ann Lee#1 / A: all / A: = Mr PERSON_1 came. So Mr PERSON_1 ran.
 ## a name over a place the user chose says nothing of the same words elsewhere
-A: doc Then Ann Lee Hart came. Ann Lee Hart wrote to Bob Lee Ltd. / A: mark Lee#1 / A: same Ann Lee#0|Bob Lee#0
-A: mark Ann Lee Hart#0 / A: all / A: stands Then PERSON_1 came. PERSON_2 wrote to PERSON_1 Ltd.
+A: doc Then Ann Lee Hart came. Ann Lee Hart wrote to Bob Lee. / A: mark Lee#1 / A: same Ann Lee#0|Bob Lee#0
+A: mark Ann Lee Hart#0 / A: all / A: stands Then PERSON_1 came. PERSON_2 wrote to PERSON_1.
 ## nor whom its short forms mean
 A: doc ANN LEE Maria signed. Bob sat. Ann Lee. M. Lee too. / A: scan Bob / A: all / A: mark LEE Maria / A: give LEE Maria|1
 A: scan ANN LEE Maria|Ann Lee|M. Lee / A: all / A: stands PERSON_1 signed. PERSON_1 sat. PERSON_2. PERSON_3 too.
 ## a firm over a person the user chose is that firm, there and elsewhere
-A: doc Then Ann Lee Ltd came. Ann Lee Ltd wrote to Bob Lee Ltd. / A: mark Lee#1 / A: same Ann Lee#0|Bob Lee#0
-A: mark Ann Lee Ltd#0 / A: all / A: stands Then ORG_2 came. ORG_2 wrote to PERSON_1 Ltd.
+A: doc Then Ann Lee Ltd met Bob Lee. / A: mark Ann Lee|Bob Lee / A: same Ann Lee|Bob Lee / A: stands Then PERSON_1 Ltd met PERSON_1.
+A: type Ann Lee Ltd wrote. / A: asks Ann Lee Ltd|Ann Lee Ltd / A: all / A: stands Then ORG_2 met PERSON_1. ORG_2 wrote.
 ## also where only a scan finds the firm
-A: doc Ann Lee Ltd sat. Ann Lee Ltd left. / A: scan Ann Lee / A: new Ann Lee#0 / A: scan Ann Lee Ltd / A: all / A: stands ORG_2 sat. ORG_2 left.
+A: doc Ann Lee Ltd sat. / A: scan Ann Lee / A: new Ann Lee / A: type Ann Lee Ltd left. / A: scan Ann Lee Ltd / A: all / A: stands ORG_2 sat. ORG_2 left.
 ## also under a name the user gave to two places
-B: doc Elm Row LLP Elm\nRow Elm Row LLP / B: mark Row / B: same Elm Row#1|Elm\nRow#0 / B: mark Elm Row LLP#0 / B: all / B: stands ORG_2 PERSON_1 ORG_2
+B: doc Elm Row LLP met Bo Row. / B: mark Elm Row=other|Bo Row / B: same Elm Row|Bo Row / B: type Elm Row LLP left. / B: all / B: stands ORG_2 met PERSON_1. ORG_2 left.
 ## a letter that is a word is no initial where it opens a sentence
 A: doc Займ дал Сергей Орлов. Деньги взял Виктор Орлов. С Орлова взыскать 40 000 руб. / A: detect Сергей Орлов|Виктор Орлов / A: all
 A: stands Займ дал PERSON_1. Деньги взял PERSON_2. С PERSON_3 взыскать 40 000 руб.
@@ -1343,7 +1343,7 @@ E@5: doc Claim 7316209.SMITH / E: scan SMITH / E: all / E: forget 1 / E: detect 
 F@6: doc Case 7316209 (Bob Hart) paid. / F: detect 7316209 (Bob=case|Bob Hart / F: all / F: stands Case CASE_2 (PERSON_3) paid.
 ## a scan that reads only a first name misses the surname after it
 A: doc Maeve Corrigan signed. / A: detect Maeve / A: asks Maeve Corrigan / A: all / A: stands PERSON_1 signed.
-B@2: doc Defendant Hart signed. / B: detect Hart / B: asks Hart / C@3: doc Hart Ltd paid. / C: detect Hart / C: asks Hart / D@4: doc Maeve ID. / D: detect Maeve / D: asks Maeve
+B@2: doc Defendant Hart signed. / B: detect Hart / B: asks Hart / C@3: doc Hart Ltd paid. / C: detect Hart / C: asks Hart Ltd / D@4: doc Maeve ID. / D: detect Maeve / D: asks Maeve
 E@5: doc Maeve  Corrigan / E: detect Maeve / E: asks Maeve / F@6: doc Maeve Corrigan sat. / F: mark Maeve / F: asks Maeve
 ## a firm corrected to its name without the legal form is the firm of that name
 A: doc Elm Row Ltd pays. Elm Row LLP too. / A: scan Elm Row Ltd|Elm Row LLP / A: replace Elm Row LLP#0 / A: replace-one Elm Row Ltd#0 / A: stands ORG_2 pays. ORG_1 too. / A: fix Elm Row LLP#0|Elm Row / A: stands ORG_2 pays. ORG_2 LLP too.
@@ -1504,7 +1504,7 @@ D@4: doc Acme Logistics West wrote. Acme Logistics West left. / D: scan Acme Log
 A: doc Иван Сергеевич Лапин и Сергей Иванович Лапин. Пришёл И. С. Лапин. / A: scan Иван Сергеевич Лапин|Сергей Иванович Лапин|И. С. Лапин / A: all / A: stands PERSON_1 и PERSON_2. Пришёл PERSON_1.
 B@2: doc John Mark Hart and Mark John Hart. Then M. J. Hart left. / B: scan John Mark Hart|Mark John Hart|M. J. Hart / B: all / B: stands PERSON_3 and PERSON_4. Then PERSON_4 left.
 ## a legal form alone is no find
-A: doc Martin Brandt runs Martin Brandt Ltd now. / A: detect Martin Brandt|Ltd=org / A: all / A: stands PERSON_1 runs PERSON_1 Ltd now.
+A: doc Martin Brandt runs Martin Brandt Ltd now. / A: detect Martin Brandt|Ltd=org / A: all / A: stands PERSON_1 runs ORG_2 now.
 B@2: doc Martin Brandt runs a Ltd now. / B: detect Ltd=always / B: asks Ltd
 ## a label that the user gave is read loosely too, but never what a sent text says itself
 A: doc Ann Lee met Bob Hart. / A: scan Ann Lee|Bob Hart / A: all / A: rename Ann Lee|Agent / A: rename Bob Hart|Managing director / A: copy
@@ -2320,7 +2320,7 @@ A@1: doc Jürgen Weil\nPenrow & Co\n\nBye now. / A: detect Jürgen Weil\nPenrow 
 ## and is known without the form elsewhere
 A@1: doc Wir sind Bäckerei Lorenz GmbH & Co. KG. / B@1: doc Bei Bäckerei Lorenz war es. / A: detect Bäckerei Lorenz GmbH & Co. KG=org / A: all / B: asks Bäckerei Lorenz
 ## Not a name for a GmbH says nothing of the GmbH & Co. KG
-A@1: doc Lorenz Bau GmbH & Co. KG paid. / B@1: doc Lorenz Bau GmbH & Co. KG paid. / A: detect Lorenz Bau GmbH=org / A: not Lorenz Bau GmbH / B: detect Lorenz Bau GmbH & Co. KG=org / B: all / A: asks Lorenz Bau GmbH & Co. KG
+A@1: doc Lorenz Bau GmbH and Lorenz Bau GmbH & Co. KG paid. / B@1: doc Lorenz Bau GmbH & Co. KG paid. / A: detect Lorenz Bau GmbH=org / A: not Lorenz Bau GmbH / B: detect Lorenz Bau GmbH & Co. KG=org / B: all / A: asks Lorenz Bau GmbH & Co. KG
 ## Black-Wood is somebody else in another letter, too
 A@1: doc Paid by Ann Black-\nwood yesterday.\nWitness: Ann Blackwood. / B@1: doc Solicitor: Ann Black-Wood.\nWe contacted Black-Wood today. / A: scan Ann Black-\nwood|Ann Blackwood / A: all / B: scan Ann Black-Wood|Black-Wood#1 / B: all / B: stands Solicitor: PERSON_2.\nWe contacted PERSON_2 today.
 ## and has the surname alone
@@ -2391,6 +2391,121 @@ A@1: doc So C Bob AB1234567 now. / A: scan Bob / A: all / A: over C |C / A: over
 B@2: doc So AB1234567 Bob C now. / B: scan Bob / B: all / B: over 567 |567 / B: over  C|C / B: detect AB1234567§C=id / B: asks AB1234567
 ## but the halves of a number on both sides of one are no find
 A@1: doc So 4420 Bob 7946 now. / A: scan Bob / A: all / A: detect 4420 § 7946=phone / A: asks
+
+# A name with its legal form is a firm (#2275)
+
+## the clipboard gives the firm its own alias, and a reply reads it back
+K: doc Ann Lee sat. / K: scan Ann Lee / K: all / K: clip Ann Lee sued Lee Ltd. => PERSON_1 sued ORG_2.
+K: clip Lee Limited paid Lee Inc and Ann Lee. => ORG_2 paid ORG_3 and PERSON_1. / 1: reads PERSON_1 met ORG_2 and ORG_3. => Ann Lee met Lee Ltd and Lee Inc.
+## with more words before the form, with "&", and in quotes
+K: doc Ann Lee sat. / K: scan Ann Lee / K: all
+K: clip We saw Bob Lee Ltd, Lee & Sons Ltd and Lee Trading Ltd. => We saw ORG_2, ORG_3 and ORG_4.
+K: clip Lee GmbH and Lee GmbH & Co. KG came. => ORG_5 and ORG_6 came.
+## "'s" after the form is no part of it
+K: doc Ann Lee sat. / K: scan Ann Lee / K: all / K: clip Ann Lee paid Lee Ltd's bill. => PERSON_1 paid ORG_2's bill.
+K: clip Lee Ltd’s bill and Ann Lee’s Ltd. => ORG_2’s bill and PERSON_1’s Ltd. / 1: reads PERSON_1 paid ORG_2's bill. => Ann Lee paid Lee Ltd's bill.
+A@1: doc Ann Lee sat. / A: detect Ann Lee / A: all / B@2: doc Ann Lee paid Lee Ltd's bill. Elm Row Ltd’s and Elm Row LLP’s too.
+B: detect Ann Lee|Elm Row=org / B: asks Ann Lee|Lee Ltd|Elm Row Ltd|Elm Row LLP / B: all / B: stands PERSON_3 paid ORG_4's bill. ORG_5’s and ORG_6’s too.
+B: hand / B: move 1 / B: stands PERSON_1 paid ORG_2's bill. ORG_5’s and ORG_6’s too. / B: reads ORG_4 wrote to PERSON_3. => Lee Ltd wrote to Ann Lee.
+## "&" joins whole names, none is cut in two
+K: doc Ann Lee met Bob Hart. / K: scan Ann Lee|Bob Hart / K: all / K: clip Ann Lee & Bob Hart Ltd signed. => ORG_3 signed.
+K: clip Bob Hart & Lee Ltd met Ann Lee. => ORG_4 met PERSON_1. / 1: reads ORG_3 paid ORG_4. => Ann Lee & Bob Hart Ltd paid Bob Hart & Lee Ltd.
+A@1: doc Ann Lee met Bob Hart. / A: detect Ann Lee|Bob Hart / A: all / B@2: doc Ann Lee & Bob Hart Ltd signed. Ann Lee left.
+B: detect Ann Lee|Bob Hart / B: asks Ann Lee & Bob Hart Ltd|Ann Lee / B: all / B: hand / B: move 1
+B: stands ORG_3 signed. PERSON_1 left. / B: reads ORG_3 paid PERSON_6. => Ann Lee & Bob Hart Ltd paid Ann Lee.
+C@3: doc Pat O'Connor-Lee & Hart Ltd signed. (Kay Barrow-Lee & Hart Ltd) too. / C: detect Hart / C: all / C: stands Pat ORG_7 signed. (Kay ORG_8) too.
+## nor is a part of the person's name found alone the end of it
+A: doc Maria van Dyke Ltd paid Maria Van Dyke and *Maria* Van Dyke LLP. / A: detect Maria Van Dyke / A: asks Maria van Dyke Ltd|Maria Van Dyke|*Maria* Van Dyke LLP / A: all / A: stands ORG_1 paid PERSON_2 and ORG_3.
+## a lone "S" in quotes is a mark like any other
+A@1: doc He wrote 'S' here, and ‘s’ there. / A: mark S / A: asks S / A: mark s / A: asks S|s
+## a firm whose "Co. Ltd" was found alone
+A@1: doc Lee & Co. Ltd / A: detect Lee|Co. Ltd=org / A: asks Lee & Co. Ltd / A: all / A: stands ORG_1
+B@2: doc Lee & Co. Ltd’s bill / B: detect Lee|Co. Ltd=org / B: asks Lee & Co. Ltd / B: all / B: stands ORG_2’s bill
+C@3: doc Lee & Co Ltd paid. / C: detect Lee|Co Ltd=org / C: asks Lee & Co Ltd
+## a person read in a firm's name is one elsewhere, too
+A@1: doc Ann Lee Ltd paid Ann Lee. / A: detect Ann Lee Ltd|Ann Lee / A: asks Ann Lee Ltd|Ann Lee / A: all / A: stands ORG_1 paid PERSON_2. / A: hand / A: reads PERSON_2 left ORG_1. => Ann Lee left Ann Lee Ltd.
+## a surname that is spelled like a legal form is a person's
+A@1: doc Maria Sa sat. Ann Hart left. / A: detect Maria Sa|Ann Hart / A: asks Maria Sa|Ann Hart / A: all / A: stands PERSON_1 sat. PERSON_2 left.
+B@2: doc Ana De Sa paid Kim Co. / B: detect Ana De Sa|Kim Co / B: asks Ana De Sa|Kim Co / B: all / B: stands PERSON_3 paid PERSON_4.
+## a firm with its form is another one than with "& Co. KG" behind it
+K: doc Lee GmbH sat. / K: scan Lee GmbH=org / K: all / K: clip Lee GmbH and Lee GmbH & Co. KG paid. => ORG_1 and ORG_2 paid. / K: clip LEE GMBH & CO. KG met LEE GMBH & CO KG. => ORG_2 met ORG_2.
+A@1: doc Lee GmbH and Lee GmbH & Co. KG paid. / A: detect Lee GmbH=org / A: asks Lee GmbH|Lee GmbH & Co. KG / A: all / A: stands ORG_1 and ORG_2 paid.
+## what the search read as a person in a firm's name is one elsewhere, and a firm's tail is read whole
+A@1: doc ООО Анна Кравец и Анна Кравец. / A: detect ООО Анна Кравец=org|Анна Кравец / A: all / A: stands ORG_1 и PERSON_2.
+B@2: doc Lee Ltd paid Lee. / B: detect Lee Ltd=org|Lee / B: asks Lee Ltd|Lee / B: all / B: stands ORG_3 paid PERSON_4.
+C@3: doc Lorenz Bau GmbH & Co. KG paid. / C: detect Lorenz Bau=org / C: all / C: stands ORG_5 paid.
+D@4: doc Lee & Co & Sons Ltd paid. / D: detect Lee=org / D: all / D: stands ORG_6 paid.
+E@5: doc Lee GmbH and Lee GmbH & Co. KG. / E: detect Lee GmbH=org / E: all / E: stands ORG_7 and ORG_8.
+## a name that goes on in the next line is one with its form there
+K: doc Ann Smith-Jones sat. / K: scan Ann Smith-Jones / K: all / K: clip We saw Smith-\nJones Limited. => We saw ORG_2. / K: clip We saw Smith-Jones Limited. => We saw ORG_2.
+## "& Co. Ltd" is its form, too
+K: doc Ann Lee sat. / K: scan Ann Lee / K: all / K: clip Ann Lee & Co. Ltd paid. => ORG_2 paid. / 1: reads ORG_2 paid. => Ann Lee & Co. Ltd paid.
+## a legal form ends the firm before "&"
+K: doc Ann Lee met Bob Hart. / K: scan Ann Lee|Bob Hart / K: all / K: clip Ann Lee Ltd & Bob Hart LLP signed. => ORG_3 & ORG_4 signed.
+K: clip Elm Row Ltd & Bob Hart LLP signed. => Elm Row Ltd & ORG_4 signed. / 1: reads ORG_4 paid ORG_3. => Bob Hart LLP paid Ann Lee Ltd.
+A@2: doc Elm Row Ltd & Oak Hill LLP signed. / A: detect Elm Row=org|Oak Hill=org / A: asks Elm Row Ltd|Oak Hill LLP / A: all / A: hand / A: move 1
+A: stands ORG_5 & ORG_6 signed. / A: reads ORG_6 paid ORG_5. => Oak Hill LLP paid Elm Row Ltd.
+B@0: doc Elm Row Ltd & Bob Hart Ltd signed. / B: detect Elm Row Ltd=org|Bob Hart / B: asks Elm Row Ltd|Bob Hart Ltd / B: all / B: stands ORG_7 & ORG_8 signed.
+## a quotation after a firm is not its name
+K: doc Ann Lee sat. / K: scan Ann Lee / K: all
+K: clip So wrote Elm Row Ltd "Ann Lee has paid us all" yesterday. => So wrote Elm Row Ltd "PERSON_1 has paid us all" yesterday.
+1: reads "PERSON_1 has paid" => "Ann Lee has paid"
+A@1: doc Ann Lee sat. / A: detect Ann Lee / A: all / B@2: doc So wrote Elm Row Ltd “Ann Lee has paid” today.
+B: detect Ann Lee|Elm Row=org / B: asks Elm Row Ltd|Ann Lee / B: all / B: hand / B: move 1
+B: stands So wrote ORG_2 “PERSON_1 has paid” today. / B: reads ORG_2 told PERSON_3. => Elm Row Ltd told Ann Lee.
+## a firm said in a quotation is one
+K: doc Ann Lee sat. / K: scan Ann Lee / K: all / K: clip He said "Lee Ltd has paid us" today. => He said "ORG_2 has paid us" today.
+1: reads "ORG_2 has paid" => "Lee Ltd has paid"
+B@2: doc He said "Ann Lee Ltd has paid us". Ann Lee left. / B: detect Ann Lee / B: asks Ann Lee Ltd|Ann Lee / B: all / B: stands He said "ORG_3 has paid us". PERSON_4 left.
+## a name found in part is one with its form, too
+A: doc We saw Smith-Jones Ltd. Ann Smith-Jones left. / A: detect Smith / A: asks Smith-Jones Ltd|Smith-Jones / A: all / A: stands We saw ORG_1. Ann PERSON_2 left.
+## the "s" beside an alias is no name
+A: doc M. J. Hart LLP’s bill. Ann Lee's too. / A: mark M. J. Hart LLP=org / A: mark Ann Lee / A: all
+A: mark Hart LLP’s / A: asks / A: mark Lee's / A: asks / A: stands ORG_1’s bill. PERSON_2's too. / A: over Ann |x / A: asks
+B: doc ANN LEE'S BILL. / B: mark ANN LEE / B: all / B: mark LEE'S / B: asks
+## in Russian the form stands before the name
+K: doc Анна Кравец тут. / K: scan Анна Кравец / K: all
+K: clip Анна Кравец и ООО «Кравец» тут. => PERSON_1 и ORG_2 тут. / K: clip ООО "Кравец и партнёры" и АО «Кравец» тут. => ORG_3 и ORG_4 тут.
+## an ИП is the person
+K: doc Марк Кравец тут. / K: scan Марк Кравец / K: all / K: clip ИП Марк Кравец подписал. => ИП PERSON_1 подписал.
+A: doc ИП Марк Кравец и ИП Кравец тут. / A: asks Марк Кравец|Кравец / A: all / A: stands ИП PERSON_1 и ИП PERSON_1 тут.
+## a comma before the form, a word like one, and another line make no firm of a person
+K: doc Ann Lee sat. / K: scan Ann Lee / K: all
+K: clip Ann Lee, Ltd sent it. => PERSON_1, Ltd sent it. / K: clip Ann Lee limited the claim. => PERSON_1 limited the claim.
+K: clip Ann Lee Company Secretary signed. => PERSON_1 Company Secretary signed. / K: clip Ann Lee Co-Director signed. => PERSON_1 Co-Director signed.
+K: clip Ann Lee\nLimited access => PERSON_1\nLimited access / K: clip Director of Elm Row Ltd Ann Lee signed. => Director of Elm Row Ltd PERSON_1 signed.
+## a comma after a firm belongs to it
+A: doc Hartrow and Vensel, LLP signed. / A: detect Hartrow and Vensel=org / A: asks Hartrow and Vensel, LLP
+B@2: doc Ann Lee, Ltd sent it. / B: detect Ann Lee / B: asks Ann Lee
+## a document asks about the firm once, and about the person elsewhere
+K: doc Ann Lee sat. / K: scan Ann Lee / K: all
+A: doc Ann Lee sued Lee Ltd. Lee left. / A: asks Ann Lee|Lee Ltd|Lee / A: all / A: stands PERSON_1 sued ORG_2. PERSON_1 left.
+A: hand / A: reads ORG_2 paid PERSON_1. => Lee Ltd paid Ann Lee. / A: undo / A: asks Ann Lee|Lee Ltd|Lee
+## so does one where a scan finds only the name
+A: doc Ann Lee sued Lee Limited. Lee Ltd paid. / A: detect Ann Lee / A: asks Ann Lee|Lee Limited|Lee Ltd / A: all / A: stands PERSON_1 sued ORG_2. ORG_2 paid.
+## and where the word beside the form is another one of the name
+A: doc We saw Bob Elmstead Limited. Robert Stone left. / A: detect Robert Stone / A: asks Bob Elmstead Limited|Robert Stone
+## two forms are two firms, whatever a scan finds of them
+A: doc Elm Row Ltd sued Elm Row LLP. / A: detect Elm Row=org / A: asks Elm Row Ltd|Elm Row LLP / A: all / A: stands ORG_1 sued ORG_2.
+B@2: doc Northwind Ltd sued Northwind Inc. Northwind left. / B: detect Northwind=org / B: all / B: stands ORG_3 sued ORG_4. ORG_5 left.
+## a move joins neither a firm with a person nor two firms
+A@1: doc Ann Lee sat. Elm Row Ltd paid. / A: detect Ann Lee|Elm Row=org / A: all / A: stands PERSON_1 sat. ORG_2 paid.
+B@2: doc Lee Ltd met Elm Row LLP. / B: detect Lee|Elm Row=org / B: all / B: move 1 / B: stands ORG_3 met ORG_4.
+C@0: doc Lee Ltd paid. / C: move 1 / C: asks Lee Ltd / C: all / C: stands ORG_3 paid.
+## Forget of the person leaves the firm, and the other way round
+A: doc Ann Lee sued Lee Ltd. / A: detect Ann Lee / A: all / A: hand / A: save PERSON_1 met ORG_2. / A: forget Ann Lee / A: saved PERSON_1 met Lee Ltd.
+B@2: doc Ann Lee sued Lee Ltd. / B: detect Ann Lee / B: all / B: hand / B: save PERSON_3 met ORG_4. / B: forget Lee Ltd / B: saved Ann Lee met ORG_4.
+## Not a name and Keep on the firm ask about the person in it
+K: doc Ann Lee sat. / K: scan Ann Lee / K: all
+A: doc We saw Ann Lee Ltd. Ann Lee Ltd paid. / A: not Ann Lee Ltd / A: asks Ann Lee|Ann Lee / A: undo / A: asks Ann Lee Ltd|Ann Lee Ltd
+B: doc We saw Ann Lee Ltd. / B: keep Ann Lee Ltd / B: asks Ann Lee / B: not Ann Lee / B: asks
+## kept words where only the link's address was replaced are asked about again in a Project, on each side of the link
+A@0: doc So A. [Stone](https://x.invalid/Bob) paid. / A: detect A. [Stone / A: keep A. [Stone](https://x.invalid/Bob) / A: mark Bob / A: all / A: move 1 / A: asks Stone / A: refused / A: detect A. [Stone / A: asks Stone / A: refused / A: all / A: stands So A. [PERSON_2](https://x.invalid/PERSON_1) paid. / A: hand / A: reads PERSON_2 met PERSON_1. => Stone met Bob.
+B@0: doc So Ann **[Stone](https://x.invalid/Bob)** paid. / B: detect Ann **[Stone / B: keep Ann **[Stone](https://x.invalid/Bob)** / B: mark Bob / B: all / B: move 2 / B: asks Ann|Stone / B: refused / B: all / B: stands So PERSON_4 **[PERSON_5](https://x.invalid/PERSON_3)** paid.
+## the kept name is asked about to its end, also with a soft hyphen or a format in it
+A@0: doc So Ms [Mac&shy;donald](https://x.invalid/Bob) paid. / A: detect Ms [Mac&shy;donald / A: keep Ms [Mac&shy;donald](https://x.invalid/Bob) / A: mark Bob / A: all / A: move 1 / A: asks Mac&shy;donald / A: all / A: stands So Ms [PERSON_2](https://x.invalid/PERSON_1) paid.
+B@0: doc So Ms [Mac​donald](https://x.invalid/Bob) paid. / B: detect Ms [Mac​donald / B: keep Ms [Mac​donald](https://x.invalid/Bob) / B: mark Bob / B: all / B: move 2 / B: asks Mac​donald / B: all / B: stands So Ms [PERSON_4](https://x.invalid/PERSON_3) paid.
+C@0: doc So Ms [Mac**don**ald](https://x.invalid/Bob) paid. / C: detect Ms [Mac**don**ald / C: keep Ms [Mac**don**ald](https://x.invalid/Bob) / C: mark Bob / C: all / C: move 3 / C: asks Mac**don**ald / C: all / C: stands So Ms [PERSON_6](https://x.invalid/PERSON_5) paid.
 ## a firm or somebody else in the next line is no half of Ms Lee's name
 A@1: doc Dear Ms Lee\nBob Lee Ltd / B@1: doc Her son, Ann Lee, saw Lee.\n\nMr Ann Lee left. / A: detect Ms Lee|Bob Lee Ltd=org / A: all / B: detect Ann Lee / B: all / B: stands Her son, PERSON_3, saw PERSON_4.\n\nMr PERSON_3 left. / B: hand / B: reads PERSON_4 met PERSON_3. => Lee met Ann Lee.
 C@2: doc Ms Lee\nMaya Hart sat. / D@3: doc Mr Ann Lee left. Lee paid. / C: detect Ms Lee|Maya Hart / C: all / C: move 3 / D: detect Ann Lee / D: all / D: stands Mr PERSON_7 left. PERSON_8 paid.
@@ -2416,18 +2531,21 @@ A@1: doc Mr Lee\nElm Row Ltd / B@1: doc Ms Lee\nBoston is far. / C@1: doc Lee pa
 ## a name in a comment between two words, or a <br> in one, changes nothing for them
 A@1: doc We met Ann <!-- Bob Hart -->Lee today. / B@1: doc We met Ann today. / A: scan Ann / A: replace-one Ann#0 / A: scan Bob Hart / A: replace Bob Hart / B: detect Ann / B: all / B: stands We met PERSON_3 today.
 A@2: doc <!-- <br> -->We met Ann<br>Lee today. / B@2: doc We met Ann today. / A: detect Ann / A: all / B: detect Ann / B: all / B: stands We met PERSON_5 today.
-## kept words where only the link's address was replaced are asked about again in a Project, on each side of the link
-A@0: doc So A. [Stone](https://x.invalid/Bob) paid. / A: detect A. [Stone / A: keep A. [Stone](https://x.invalid/Bob) / A: mark Bob / A: all / A: move 1 / A: asks Stone / A: refused / A: detect A. [Stone / A: asks Stone / A: refused / A: all / A: stands So A. [PERSON_2](https://x.invalid/PERSON_1) paid. / A: hand / A: reads PERSON_2 met PERSON_1. => Stone met Bob.
-B@0: doc So Ann **[Stone](https://x.invalid/Bob)** paid. / B: detect Ann **[Stone / B: keep Ann **[Stone](https://x.invalid/Bob)** / B: mark Bob / B: all / B: move 2 / B: asks Ann|Stone / B: refused / B: all / B: stands So PERSON_4 **[PERSON_5](https://x.invalid/PERSON_3)** paid.
-## the kept name is asked about to its end, also with a soft hyphen or a format in it
-A@0: doc So Ms [Mac&shy;donald](https://x.invalid/Bob) paid. / A: detect Ms [Mac&shy;donald / A: keep Ms [Mac&shy;donald](https://x.invalid/Bob) / A: mark Bob / A: all / A: move 1 / A: asks Mac&shy;donald / A: all / A: stands So Ms [PERSON_2](https://x.invalid/PERSON_1) paid.
-B@0: doc So Ms [Mac​donald](https://x.invalid/Bob) paid. / B: detect Ms [Mac​donald / B: keep Ms [Mac​donald](https://x.invalid/Bob) / B: mark Bob / B: all / B: move 2 / B: asks Mac​donald / B: all / B: stands So Ms [PERSON_4](https://x.invalid/PERSON_3) paid.
-C@0: doc So Ms [Mac**don**ald](https://x.invalid/Bob) paid. / C: detect Ms [Mac**don**ald / C: keep Ms [Mac**don**ald](https://x.invalid/Bob) / C: mark Bob / C: all / C: move 3 / C: asks Mac**don**ald / C: all / C: stands So Ms [PERSON_6](https://x.invalid/PERSON_5) paid.
 ## of a kept firm the "MS" is asked about, too, which is no title there
 A@0: doc So Acme [MS](https://x.invalid/Bob) paid. / A: detect Acme [MS=org / A: keep Acme [MS](https://x.invalid/Bob) / A: mark Bob / A: all / A: move 1 / A: asks Acme|MS / A: all / A: stands So ORG_2 [ORG_3](https://x.invalid/PERSON_1) paid.
 ## a scan that finds a name over the start of such a link asks about each side, and the link stays one
 A@1: doc So Ann [Macdonald](https://x.invalid/Bob) paid. / A: mark Bob / A: all / A: detect Ann [Macdonald / A: asks Ann|Macdonald / A: all / A: stands So PERSON_2 [PERSON_3](https://x.invalid/PERSON_1) paid.
 B@2: doc So Acme MS [Group](https://x.invalid/Bob) paid. / B: mark Bob / B: all / B: detect Acme MS [Group=org / B: asks Acme MS|Group / B: all / B: stands So ORG_5 [ORG_6](https://x.invalid/PERSON_4) paid.
+## two firms, and a firm and a person, are two whatever part of the name a scan finds
+A@1: doc ANN LEE LLP paid Ann Lee Limited. / A: detect ANN / A: all / A: stands ORG_1 paid ORG_2.
+B@2: doc Ann Lee paid Ann Lee Limited. / B: detect Lee / B: all / B: stands PERSON_3 paid ORG_4.
+C@3: doc АННА КРАВЕЦ и ООО Анна Кравец. / C: detect АННА / C: all / C: stands PERSON_5 и ORG_6.
+D@4: doc Ann Lee Limited sat. / D: detect Ann Lee / D: all / E@4: doc ANN LEE paid. / E: detect ANN / E: all / E: stands PERSON_8 paid.
+## but the firm without its form is the firm, where no scan found a person in it
+A@1: doc Hart & Lee Ltd paid. Hart & Lee sat. / A: detect Hart & Lee Ltd=org|Lee / A: all / A: stands ORG_1 paid. ORG_1 sat.
+## nor is a part of it a person where the scan read the firm itself, but the same word elsewhere is
+A@1: doc Elm Row Ltd paid. Elm Row sat. Row ran. / A: detect Elm Row Ltd=org|Row / A: all / A: stands ORG_1 paid. ORG_1 sat. PERSON_2 ran.
+B@2: doc Hart & Lee sat. Hart & Lee Ltd paid. Lee ran. / B: detect Hart & Lee Ltd=org|Hart|Lee / B: all / B: stands ORG_3 sat. ORG_3 paid. PERSON_4 ran.
 ## each side waits by itself after a move, too, and takes the format around it along
 A@0: doc So Acme [MS](https://x.invalid/Bob) paid. / A: detect Acme [MS=org / A: keep Acme [MS](https://x.invalid/Bob) / A: mark Bob / A: all / A: move 1 / A: replace Acme / A: asks MS / A: refused
 B@0: doc So Acme **West** [Group](https://x.invalid/Bob) paid. / B: detect Acme **West** [Group=org / B: keep Acme **West** [Group](https://x.invalid/Bob) / B: mark Bob / B: all / B: move 2 / B: all / B: stands So ORG_4 [ORG_5](https://x.invalid/PERSON_3) paid.
@@ -2435,6 +2553,16 @@ B@0: doc So Acme **West** [Group](https://x.invalid/Bob) paid. / B: detect Acme 
 A@1: doc So 3M [Corp](https://x.invalid/Bob) paid. / A: mark Bob / A: all / A: detect 3M [Corp=org / A: asks 3M / A: all / A: asks
 B@0: doc So Quennell [Estates](https://x.invalid/Bob) paid. / B: detect Quennell [Estates=org / B: keep Quennell [Estates](https://x.invalid/Bob) / B: mark Bob / B: all / B: move 2 / B: asks Quennell|Estates
 C@2: doc We paid quennell estates yesterday. / C: asks quennell estates
+## two firms with one person's name and different forms are two, whatever a scan finds of the first
+A@1: doc Maya Hart LLP met Maya Hart Limited. / A: detect Maya Hart / A: all / A: stands ORG_1 met ORG_2.
+B@2: doc Maya Hart LLP met Maya Hart Limited. / B: detect Maya / B: all / B: stands ORG_3 met ORG_4.
+C@3: doc Maya Hart LLP met Maya Hart Limited. / C: detect Hart / C: all / C: stands ORG_5 met ORG_6.
+## a surname with a hyphen that was read in a firm is looked for elsewhere, too
+A@1: doc Elm Smith-Jones sat. Elm Smith-Jones Ltd paid. Smith-Jones ran. / A: detect Elm Smith-Jones Ltd=org|Smith-Jones / A: all / A: stands ORG_1 sat. ORG_1 paid. PERSON_2 ran.
+## a firm known without a form stays one where a scan finds a part of it as a person
+B@1: doc Morgan Reed paid. / B: detect Morgan Reed=org / B: all / A@1: doc Morgan Reed employed James Morgan Reed. / A: detect Reed|James Morgan Reed / A: all / A: stands ORG_1 employed PERSON_2.
+## and a known person with "ИП" before the name stays that person beside a firm of that name
+B@1: doc Марк Кравец тут. / B: detect Марк Кравец / B: all / A@1: doc ИП Марк Кравец подписал. ООО Марк Кравец платит. / A: detect ООО Марк Кравец=org|Кравец / A: all / A: stands ИП PERSON_1 подписал. ORG_2 платит.
 ## a lone surname beside one full name is nobody's where the Project has a Mr and a Mrs of it: one of them is somebody else
 B@1: doc Mr Lee came. Mrs Lee left. / B: scan Lee|Lee#1 / B: all / A@1: doc Alex Lee came. Lee paid. / A: scan Alex Lee / A: all / A: stands PERSON_3 came. PERSON_4 paid.
 D@2: doc Mr Lee came. Elm Row left. / D: scan Lee / D: all / E@2: doc Alex Lee came. Lee paid. / E: scan Alex Lee / E: all / E: stands PERSON_6 came. PERSON_6 paid.
@@ -2553,3 +2681,33 @@ A: stands PERSON_1 called. I met Maya Hart. I paid ORG_2. PERSON_3 signed.
 A@1: doc Maya called. I met Maya Hart. I paid Foster Hart. / A: mark Maya#0 / A: keep-one Maya Hart#0 / A: mark Foster Hart / A: detect Foster Hart=org / A: all / A: stands PERSON_1 called. I met Maya Hart. I paid PERSON_2.
 ## such a question is no proof that the name ends there
 A@1: doc Bob called. I met Maya. / B@1: doc Maya wrote. / A: mark Bob / B: mark Maya / A: new Bob / A: after Maya| Hart / A: asks Maya Hart / A: all / A: = PERSON_1 called. I met PERSON_2.
+## a surname read in a firm takes the first name before it along elsewhere where another document has that surname undecided
+B@1: doc Smith-Jones signed. / B: detect Smith-Jones / A@1: doc Elm Smith-Jones Ltd paid. We met Daniel Smith-Jones. / A: detect Elm Smith-Jones Ltd=org|Smith-Jones / A: all / A: stands ORG_1 paid. We met PERSON_2.
+## a firm without its form is no nickname of somebody who was replaced before
+A@1: doc Robert Morgan Reed signed. / A: detect Robert Morgan Reed / A: all / A: type Bob Morgan Ltd invoiced. Bob Morgan received payment. / A: detect Bob Morgan Ltd=org / A: all / A: stands PERSON_1 signed. ORG_2 invoiced. ORG_2 received payment.
+## a replaced firm says nothing of the person in its name: who is called so in another form is still asked about
+A@1: doc Sabine Müller Ltd signed. Müllers left. / A: detect Sabine Müller / A: asks Sabine Müller Ltd|Müllers / A: replace Sabine Müller Ltd / A: asks Müllers / A: refused / A: all / A: = ORG_1 signed. PERSON_2 left.
+B@2: doc Maya Hart Ltd signed. The Harts left. / B: detect Maya Hart / B: replace Maya Hart Ltd / B: asks Harts / B: refused
+C@3: doc ООО «Лев Толстой» платит. Толстому дали. / C: detect Лев Толстой / C: replace ООО «Лев Толстой» / C: asks Толстому / C: refused
+-- also after Replace all
+D@4: doc Глеба Толстого & Глеб Толстой Ltd signed. Толстому left. / D: detect Глеба Толстого|Глеб Толстой / D: all / D: asks Толстому / D: refused
+-- and in another letter, also after a move
+E@5: doc Sabine Müller Ltd signed. / E: detect Sabine Müller / E: all / F@5: doc Müllers left. Müller came. / F: asks Müllers|Müller / F: refused
+G@0: doc Müllers left. / G: asks / G: move 5 / G: asks Müllers
+## the person in a replaced firm's name is never offered the firm's alias
+A@1: doc Ann Lee Ltd signed. / A: detect Ann Lee / A: all / B@1: doc Ann Lee came. / B: asks Ann Lee / B: all / B: = PERSON_2 came.
+## an ordinary word is nobody's because of a firm
+A@1: doc Ann Stone Ltd signed. The stone fell, and the stones. / A: detect Ann Stone / A: all / A: asks
+B@2: doc Stone Ltd signed. Stones fell. Green Ltd left. Greens grew. / B: detect Stone=org|Green=org / B: all / B: asks
+## Replace all leaves an ordinary word at a sentence start to the user beside a firm, too, and it stays asked about
+A@1: doc ООО «Лев Толстой» платит. Толстому дали. / A: detect Лев Толстой / A: all / A: stands ORG_1 платит. Толстому дали. / A: asks Толстому / A: refused / A: replace Толстому / A: = ORG_1 платит. PERSON_2 дали.
+## the person in a firm's name stays found where the user says which words are the firm's
+A@1: doc Ann Lee Ltd signed. Lees left. / A: detect Ann Lee / A: fix Ann Lee Ltd|Lee Ltd / A: asks Ann|Lee Ltd|Lees / A: replace Lee Ltd / A: replace Ann / A: stands PERSON_2 ORG_1 signed. Lees left. / A: asks Lees / A: refused
+## who is found only in a firm's name is nobody of the letter: of two other Harts the lone one is neither
+B@1: doc Maya Hart called. / B: detect Maya Hart / A@1: doc Maya Hart Ltd signed. Daniel Hart replied. Hart left. / A: detect Maya Hart|Daniel Hart / A: all / A: = ORG_1 signed. PERSON_2 replied. PERSON_3 left.
+-- also where the other letter comes after the answer
+C@2: doc Maya Hart Ltd signed. Daniel Hart replied. Hart left. / C: detect Maya Hart|Daniel Hart / C: replace Maya Hart Ltd / D@2: doc Maya Hart called. / D: detect Maya Hart / C: replace Daniel Hart / C: asks Hart
+## nor does a move make the lone one the person in the firm's name
+E@3: doc Maya Hart called. / E: detect Maya Hart / E: all / F@0: doc Maya Hart Ltd signed. Hart left. / F: detect Maya Hart / F: replace Hart / F: move 3 / F: all / E: stands PERSON_1 called. / F: = ORG_3 signed. PERSON_2 left.
+## a word the user corrected is decided with the firm that takes it in
+A@1: doc Maya Hart, Blue Ltd signed. / A: detect Maya Hart|Blue Ltd=org / A: replace Blue Ltd / A: fix Maya Hart|Hart / A: fix Blue Ltd|Maya Hart, Blue Ltd / A: asks / A: = ORG_1 signed.

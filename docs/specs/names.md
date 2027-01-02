@@ -28,7 +28,7 @@ Whose a place is and what leaves
 - The user types a label: Latin letters, words joined by `_`. mdoc drops digits
   and adds the number. Two people may share a label. A new label or category
   keeps the number. A label may say no known name nor one word of a known
-  person's. Once such a name is known, the text stays until the label changes.
+  person's. Once one is known, the text stays until the label changes.
   No find takes part of an alias, nor of a pasted `PERSON_99` (a category's
   label).
 
@@ -39,7 +39,7 @@ Decided once, when a find is accepted; only the user changes it.
 - **The same words in one Project** are one person, in any case form or
   capitals, with initials on either side. The first category counts.
 - **A shorter form in one document** is the only full name there that it fits; a
-  person's fits people only. A surname with initials counts as a full name.
+  person's fits people only. A surname with initials is a full name.
   "Cмирнова" with a Latin C is "Смирнова". Fitting two, or somebody
   forgotten there, it joins nobody. For a lone word the Project's others count
   as if they stood there.
@@ -51,10 +51,11 @@ Decided once, when a find is accepted; only the user changes it.
   case form or other capitals, never about two full names, Mr with Mrs or
   pairs kept apart.
 - **Two people joined** by "and", "&", "и", "und" or "et" are two finds, if
-  each side can be a person's name: up to four words. No firm is cut.
-- **The legal form** is no part of a firm's name, nor a find alone; one word or
-  a known person's name says nothing without it. "Ltd" and "Limited" are one
-  form, "Ltd" and "LLP" two firms; "Elm Row" beside both is nobody's.
+  each can be a person's name: up to four words. No firm is cut.
+- **The legal form** beside a name makes it a firm: "Lee Ltd"; an ИП is the
+  person. It is no part of the name, nor a find alone; one word or a known
+  person's name says nothing without it. "Limited" is "Ltd", "LLP" another;
+  "Elm Row" beside both is nobody's.
 - **A man's and a woman's title** in a Project never belong to one person,
   except before the same full name; both rule nobody out.
   Neither "Mr Grant", "Mrs Grant" nor "Grant" joins a full name both fit.
@@ -71,7 +72,7 @@ Decided once, when a find is accepted; only the user changes it.
   start only the known word counts. Words recognition cuts off ("Judge") are no
   half. Nothing added runs past bold or a link. Up to two initials
   beside a known surname belong to it.
-- **A choice by hand** counts for its place, not for a firm's name over it. Its
+- **A choice by hand** counts for its place, not a firm's name over it. Its
   words name that person only if they say more of the name or stand alone. If
   two people then go by a full name, or nobody, new finds of it get their own
   alias. So does a single word in that document, if mdoc would say somebody
@@ -82,10 +83,10 @@ All else gets its own alias.
 
 ## What the user does
 
-- **Fix the words** changes only its document, as if mdoc had found them right.
-  Its owner is decided again, with those mdoc put under that number there;
-  a choice by hand stays. No longer name reaches over them. What is cut off is
-  asked about: capitalized words, or any if corrected before.
+- **Fix the words** changes only its document, as if found right. Its owner is
+  decided again, with those mdoc put under that number there; a choice by hand
+  stays. No longer name reaches over them. What is cut off is asked about:
+  capitalized words, or any if corrected before.
 - **Typing into an alias** drops the place; its words stay known.
 - **Not a name** and **Keep** decide about exactly those words, with or without
   a firm's legal form, until marked. A mark that cuts a word counts for the
@@ -102,13 +103,13 @@ All else gets its own alias.
 
 ## What a Project knows
 
-The words of its documents' places and finds, once replaced there, and its
-names' own; of a person each word of three letters or more. Not words the user
-corrected away or called no name.
+The words of its documents' places and finds, also a person's in a firm, once
+replaced there, and its names' own; of a person each word of three letters or
+more. Not words the user corrected away or called no name.
 
 ## What leaves
 
-`let_out` lets a text out, with its copy.
+`let_out` writes the copy.
 
 - Copy for AI, Share, the shelf, the connector and Ask's label are refused
   while a known name stands undecided, a Keep stands in a Project's document,
@@ -125,7 +126,7 @@ corrected away or called no name.
 
 ## Answers
 
-- An answer, saved or new, is matched by number: with the copies of the
+- An answer, also saved, is matched by number: with the copies of the
   document it answers, then its Project's. What a connected app delivers reads
   only what that app got of the documents it names. It shows the person's first
   place with the most words in that document, basic forms first, after Combine
@@ -133,7 +134,7 @@ corrected away or called no name.
   places in the copies, else its number; nobody where two are, until the user
   says who, for each reply.
 - `person-1` and the user's `Agent-1` read as aliases, unless the document says
-  so itself; `Person 1` only asks. An edit rereads only the aliases it touches.
+  so itself; `Person 1` only asks. An edit rereads only aliases it touches.
 
 ## The commit
 

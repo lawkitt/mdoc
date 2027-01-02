@@ -76,6 +76,8 @@ impl Roles {
     /// Whether the capitalized `word` comes off a name beside it: a title or
     /// a role ("Judge", "Истца"), a person document's word ("Decl"), a noun
     /// after a person's name ("Lab") or a company's legal form ("Ltd").
+    /// Without the forms "ИП Кравец" is one name, not the person's, and "Lee
+    /// GmbH & Co. KG" goes by the alias of "Lee GmbH".
     fn off_a_name(&self, word: &str) -> bool {
         let lower = word.to_lowercase();
         let role = |entry: &Never| entry.has(&lower) && !entry.surname(&lower, true);

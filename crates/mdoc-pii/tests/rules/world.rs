@@ -11,6 +11,20 @@ use mdoc_pii::{
 use std::{collections::BTreeMap, ops::Range};
 use unicode_normalization::char::is_combining_mark;
 
+/// Whether the model took `words` for a person's with a legal form alone in the
+/// last line, which is none of the name's. What the user listed is all a name.
+pub fn form_below(one: &Detection, words: &str) -> bool {
+    let last = words.rsplit_once('\n').map(|(_, last)| last);
+    let form = |last| {
+        super::search::LEGAL_FORMS
+            .iter()
+            .any(|one| one.trim() == last)
+    };
+    one.category == Category::Person
+        && one.recognizer != Recognizer::UserList
+        && last.is_some_and(form)
+}
+
 /// A scan in the app says which words of the text are no part of a name.
 fn saw_roles(d: &mut Document) {
     let roles = role_words(&d.state.text);
@@ -340,6 +354,7 @@ pub fn no_find(word: &str, category: Category) -> bool {
     match category {
         Category::Person => ["Sie", "Le"].contains(&word),
         Category::Organization => {
+            let word = word.trim_end_matches("'s").trim_end_matches("’s");
             ["Ltd", "Limited", "LLP", "GmbH", "ООО"].contains(&word.trim_end_matches('.'))
         }
         _ => false,
@@ -1129,9 +1144,12 @@ impl World {
             let quoted = line.is_some_and(|line| line.starts_with('>'));
             let quote = words.contains("\n>") && !quoted;
             let by_line = line_by_line(text, &one.range).is_some();
+            // No form in the next line is a person's: "Row\nLLP".
+            let form = form_below(&one, words);
             if !named(one.category)
                 || one.category == Category::Address && by_line
                 || initial
+                || form
                 || cut
                 || people && !by_line
                 || quote
@@ -1218,7 +1236,10 @@ impl World {
         // between "Maria" and "Dyke" that are asked about apart.
         let particle = |at: &&Range<usize>| {
             let word = &text[(*at).clone()];
-            word == "van" || no_find(word, Category::Person)
+            word == "van"
+                || [Category::Person, Category::Organization]
+                    .iter()
+                    .any(|of| no_find(word, *of))
         };
         let asks =
             |at: &&Range<usize>| said(at) || alias(at) || number(at) || quote(at) || particle(at);
@@ -1273,6 +1294,7 @@ impl World {
             saw_roles(&mut held.d);
         }
         match verb {
+            // A "scan" puts its finds in as they are. Real ones come in by "detect".
             "scan" | "mark" => {
                 for words in rest.split('|') {
                     let (words, kind) = match words.split_once("=") {
@@ -1798,14 +1820,16 @@ impl World {
             "waits" => Err(Stop::Broken("it waits for no scan".into())),
             "clip" => {
                 let (text, want) = rest.split_once(" => ").unwrap_or((rest, rest));
+                let text = text.replace("\\n", "\n");
                 let owner = self.owner(letter);
                 let left = self.within(&owner, |project, _| {
-                    project.clipboard(text, role_words(text))
+                    project.clipboard(&text, role_words(&text))
                 });
-                same(
-                    left.map_or_else(|why| format!("{why:?}"), |(text, _)| text),
-                    want,
-                )
+                let left = left.map(|(text, copy)| {
+                    self.copies.push(copy);
+                    text
+                });
+                same(left.unwrap_or_else(|why| format!("{why:?}")), want)
             }
             // As it stands, with nothing recorded.
             "stands" => same(self.letters[letter].d.state.text.clone(), rest),

@@ -64,7 +64,7 @@ case = [
   { text = "Contract Corp (“CC”). CC supplies goods.", model = [["organization", "CC"], ["organization", "CC", 1]], expect = [["CC", "ORG"], ["CC", "ORG"]] },
   { text = "Agreement Statement LLC (“ASL”). ASL supplies goods.", model = [["organization", "ASL"], ["organization", "ASL", 1]], expect = [["ASL", "ORG"], ["ASL", "ORG"]] },
   # A company's short name defined from a spelled-out form stays.
-  { text = "Network Corporation (“Network”). Network pays.", model = [["organization", "Network"], ["organization", "Network", 1], ["organization", "Network", 2]], expect = [["Network", "ORG"], ["Network", "ORG"], ["Network", "ORG"]] },
+  { text = "Network Corporation (“Network”). Network pays.", model = [["organization", "Network"], ["organization", "Network", 1], ["organization", "Network", 2]], expect = [["Network Corporation", "ORG"], ["Network", "ORG"], ["Network", "ORG"]] },
   # A filing still names no one.
   { text = "Corporation Statement of Material Fact (“CSMF”). CSMF ¶ 2.", model = [["organization", "CSMF"], ["organization", "CSMF", 1]], expect = [] },
   # Irregular plurals, both directions.

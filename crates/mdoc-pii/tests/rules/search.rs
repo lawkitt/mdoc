@@ -6,8 +6,8 @@ use super::world::{
     new_document, no_find, on_one_line, real, span, tokens,
 };
 use mdoc_pii::rules::{
-    At, Document, Find, Left, LeftAsIs, Name, Names, Number, Place, Proposal, Refused, State, Way,
-    Whose,
+    At, Document, Find, Left, LeftAsIs, Name, Names, Number, Place, PlaceId, Proposal, Refused,
+    State, Way, Whose,
 };
 use mdoc_pii::{Category, Detection, LOOKALIKES, Recognizer};
 use std::collections::{BTreeMap, BTreeSet};
@@ -112,7 +112,7 @@ const NAMES: [&[&str]; 53] = [
         "Elmstead LLP",
     ],
 ];
-const FRAMES: [&str; 21] = [
+const FRAMES: [&str; 26] = [
     "Kind regards\\n{}\\n{}\\n\\n{} left.",
     "> {},\\n> {}\\n> 12 Harbour Street\\n\\n{} left.",
     "Contact PERSON_1 today. {} called {}. {} left.",
@@ -134,6 +134,12 @@ const FRAMES: [&str; 21] = [
     "> Signed by {} today.\\n> {} met {}.",
     "On 30 January {} told {}. January was cold. {} left.",
     "Bitte teilen Sie {} einen Termin mit. Haben Sie {} gesehen? Le 4 juin {} kam.",
+    // What may stand beside a legal form.
+    "{} paid {} Ltd's bill. {} left.",
+    "{} LLP’s bill and {} Limited's. {} left.",
+    "{} & {} Ltd signed. {} left.",
+    "{} Ltd & {} LLP signed. {} left.",
+    "So wrote {} Ltd \"{} has paid us all\" yesterday. {} left.",
 ];
 /// Names that are nothing but names.
 const PLAIN: [&str; 6] = ["Lee", "Hart", "Stone", "Ann", "Bob", "Maya"];
@@ -1666,7 +1672,7 @@ fn says_more_of(full: &str, words: &str, person: bool, sure: bool) -> bool {
     enough && all && !full.contains('@')
 }
 
-const LEGAL_FORMS: [&str; 3] = [" Ltd", " Limited", " LLP"];
+pub const LEGAL_FORMS: [&str; 3] = [" Ltd", " Limited", " LLP"];
 
 /// What the firm "Elm Row Ltd" is known as without its legal form; "Elmstead"
 /// alone is nothing known.
@@ -1682,6 +1688,61 @@ fn firm(words: &[String]) -> (BTreeSet<String>, Option<String>) {
     let form = |w: &&String| ["ltd", "llp", "ооо"].contains(&w.as_str());
     let bare = words.iter().filter(|w| !form(w)).cloned().collect();
     (bare, words.iter().find(form).cloned())
+}
+
+/// The legal form in the words of `place`, or right beside it in `text`: a
+/// Latin one after the name, "ООО" before it, with quotes on one line.
+fn form_at(text: &str, place: &Place) -> Option<&'static str> {
+    let (before, after) = (&text[..place.range.start], &text[place.range.end..]);
+    let words = place.words.as_deref()?;
+    let latin = LEGAL_FORMS.iter().find(|form| {
+        let next = after.strip_prefix(**form);
+        let ends = |rest: &str| !rest.starts_with(|c: char| c.is_alphanumeric() || c == '-');
+        words.ends_with(**form) || next.is_some_and(ends)
+    });
+    let quoted = before.ends_with("ООО «") && after.lines().next()?.contains('»');
+    // "ООО «Кедр» Ltd" is none of the two alone.
+    if latin.is_some() && (quoted || words.contains("ООО")) {
+        return None;
+    }
+    match latin {
+        // Limited is Ltd.
+        Some(&" LLP") => Some("LLP"),
+        Some(_) => Some("Ltd"),
+        None => (quoted || before.ends_with("ООО ") || words.starts_with("ООО ")).then_some("ООО"),
+    }
+}
+
+/// What the firm at `place`, one of `places`, takes wrongly: the form of another
+/// one before it, or one end of a name of `known` and not the other.
+fn wrongly_taken(
+    text: &str,
+    places: &[Place],
+    place: &Place,
+    known: &BTreeSet<&str>,
+) -> Option<String> {
+    let words = place.words.as_deref()?;
+    let form = |form: &&str| words.starts_with(&format!("{} ", form.trim()));
+    if LEGAL_FORMS.iter().any(form) {
+        return Some("another firm's form".to_owned());
+    }
+    // As it was written, as the other end has an alias of its own.
+    let (mut before, mut at) = (String::new(), 0);
+    for one in places
+        .iter()
+        .filter(|one| one.range.end <= place.range.start)
+    {
+        before += &text[at..one.range.start];
+        before += one.words.as_deref().unwrap_or_default();
+        at = one.range.end;
+    }
+    before += &text[at..place.range.start];
+    let cut = |name: &&&str| {
+        let mut ends = name.match_indices(' ').map(|(at, _)| at + 1);
+        ends.any(|at| before.ends_with(&name[..at]) && words.starts_with(&name[at..]))
+    };
+    let cut = known.iter().find(cut).filter(|_| words.contains(" & "));
+    cut.map(|name| format!("half of {name:?}"))
 }
 
 /// Whether `word` of the name `line` says who it is: "Van" only opens one, and
@@ -2312,6 +2373,15 @@ pub struct Judge {
     same: BTreeMap<String, Vec<Vec<String>>>,
     /// The same Vault, whose letters keep old aliases as long as they may.
     lazy: Option<World>,
+    /// What the user did in each letter, and the legal form of each place there
+    /// when mdoc put it.
+    told: BTreeMap<String, Vec<String>>,
+    forms: BTreeMap<(String, PlaceId), Option<&'static str>>,
+    /// The words that were found or marked in each letter, and what stood before
+    /// them there.
+    picked: BTreeMap<String, Vec<(String, String)>>,
+    /// The places of a name that such a find or mark parted.
+    parted: BTreeSet<(String, PlaceId)>,
 }
 
 impl Judge {
@@ -2397,6 +2467,174 @@ impl Judge {
         Ok(())
     }
 
+    /// Remembers what the step `act` finds or marks in `letter`, as it was `before`.
+    fn picks(&mut self, before: &World, letter: &str, act: &str) {
+        let given = ["detect ", "scan ", "mark "];
+        if let Some(words) = given.iter().find_map(|verb| act.strip_prefix(*verb)) {
+            let words = words.replace("\\n", "\n");
+            let text = before.letters.get(letter).map(|one| one.d.real_text());
+            let text = text.unwrap_or_default();
+            let parts = words.split('|').map(|part| {
+                let part = part.split('=').next().unwrap_or_default();
+                let (part, nth) = part.split_once('#').unwrap_or((part, "0"));
+                let nth = nth.parse().unwrap_or(0);
+                let at = text.match_indices(part).nth(nth);
+                let before = at.map_or("", |(at, _)| &text[..at]);
+                (part.to_lowercase(), before.to_lowercase())
+            });
+            let picked = self.picked.entry(letter.into()).or_default();
+            picked.extend(parts.filter(|(part, _)| !part.is_empty()));
+        }
+    }
+
+    /// Whether `number` has in `letter` the words `said`, which a find or a mark
+    /// took with another firm's form: "Ltd "Lee has".
+    fn has_form_of(&self, world: &World, letter: &str, number: Number, said: &str) -> bool {
+        let form = |form: &&str| said.starts_with(&format!("{} \"", form.trim()));
+        let words = said.to_lowercase();
+        let mut picked = self.picked.get(letter).into_iter().flatten();
+        let mut places = world.letters[letter].d.state.places.iter();
+        LEGAL_FORMS.iter().any(form)
+            && picked.any(|(one, _)| *one == words)
+            && places.any(|p| p.number == number && p.words.as_deref() == Some(said))
+    }
+
+    /// A name with its legal form is a firm, and two forms are two firms, unless
+    /// the user did something with those words in that letter.
+    fn one_firm_each(&mut self, world: &World) -> Result<(), String> {
+        for (owner, names) in &world.names {
+            let mut all: BTreeMap<Number, (&str, &str)> = BTreeMap::new();
+            let letters = world.letters_of(owner).into_iter();
+            let places = letters.flat_map(|id| &world.letters[&id].d.state.places);
+            let known: BTreeSet<&str> = places.filter_map(|one| one.words.as_deref()).collect();
+            for id in world.letters_of(owner) {
+                let state = &world.letters[&id].d.state;
+                let told = self.told.get(&id).into_iter().flatten();
+                // A firm that the user made the same as a person is so in the
+                // whole Project.
+                let of = world.letters_of(owner).into_iter();
+                let others = of.flat_map(|id| self.told.get(&id).into_iter().flatten());
+                let form = |act: &&String| LEGAL_FORMS.iter().any(|form| act.contains(form));
+                let same = others.filter(|act| act.starts_with("same ")).filter(form);
+                let told: Vec<_> = told.chain(same).map(|act| act.to_lowercase()).collect();
+                for place in &state.places {
+                    // What was typed beside it since is no part of it.
+                    let key = (id.clone(), place.id);
+                    let is_new = !self.forms.contains_key(&key);
+                    let form = self.forms.entry(key);
+                    let form = *form.or_insert_with(|| form_at(&state.text, place));
+                    let Some(words) = &place.words else {
+                        continue;
+                    };
+                    // Also "Luca" of "Lucas", any part that was marked or
+                    // put in as a find, and what was typed over one.
+                    let says = |act: &String, word: &str| {
+                        let mut parts = act.split(|c: char| !c.is_alphanumeric());
+                        let typed = act
+                            .strip_prefix("over ")
+                            .and_then(|act| act.split_once('|'));
+                        act.contains(word)
+                            || typed.is_some_and(|(_, new)| word.contains(new))
+                            || parts.any(|part| {
+                                match act.starts_with("mark ") || act.starts_with("scan ") {
+                                    // "Ltd" alone says so only where it was picked.
+                                    true => {
+                                        let mut forms = LEGAL_FORMS.iter();
+                                        !part.is_empty()
+                                            && word.contains(part)
+                                            && !forms.any(|form| form.trim().to_lowercase() == part)
+                                    }
+                                    false => part.len() > 2 && word.starts_with(part),
+                                }
+                            })
+                    };
+                    let mut own = stems(words).into_iter().chain([words.to_lowercase()]);
+                    // What was picked took the form: "Ltd & Maya".
+                    let picked = self.picked.get(&id).map_or(&[][..], |picked| picked);
+                    let next = state.text[place.range.end..].trim_start().to_lowercase();
+                    let here = words.to_lowercase();
+                    let touches = |(part, before): &(String, String)| {
+                        let mut forms = LEGAL_FORMS.iter().map(|form| form.trim().to_lowercase());
+                        let mut inside = here.match_indices(&part[..]);
+                        let beside = next.starts_with(part) && before.trim_end().ends_with(&here);
+                        forms.any(|form| part.starts_with(&form))
+                            && (part.contains(&here)
+                                || inside.any(|(at, _)| before.ends_with(&here[..at]))
+                                || beside)
+                    };
+                    if is_new && picked.iter().any(touches) {
+                        self.parted.insert((id.clone(), place.id));
+                    }
+                    if place.by_hand
+                        || place.corrected
+                        || own.any(|word| told.iter().any(|act| says(act, &word)))
+                        || picked.iter().any(touches)
+                    {
+                        continue;
+                    }
+                    let taken =
+                        is_new.then(|| wrongly_taken(&state.text, &state.places, place, &known));
+                    if let Some(taken) = taken.flatten() {
+                        return Err(format!("{words:?} takes {taken} in {id}"));
+                    }
+                    let Some(form) = form else {
+                        continue;
+                    };
+                    let name = names.get(names.root(place.number));
+                    // A case number before "Ltd" is no firm.
+                    let firm = [Category::Person, Category::Organization];
+                    if name.is_some_and(|name| !firm.contains(&name.category)) {
+                        continue;
+                    }
+                    // A find or a mark took "Ann Maria" out of "Ann Maria Lee Ltd", or
+                    // it was asked about before "Lee" was known.
+                    let found = world.letters[&id]
+                        .found
+                        .iter()
+                        .map(|one| one.to_lowercase());
+                    let picked = picked.iter().map(|(part, _)| part.clone());
+                    let picked: Vec<_> = picked.chain(found).collect();
+                    let halved = state.places.iter().any(|one| {
+                        let other = names.get(names.root(one.number));
+                        let gap = state.text.get(one.range.end..place.range.start);
+                        other.is_some_and(|other| other.category == Category::Person)
+                            && gap.is_some_and(|gap| !gap.is_empty() && gap.trim().is_empty())
+                            && (one.words.as_ref()).is_some_and(|one| {
+                                let all = on_one_line(&format!("{one} {words}"));
+                                let mut long = NAMES.iter().flat_map(|forms| forms.iter());
+                                let long =
+                                    long.any(|name| **name == all) && all.split(' ').count() > 2;
+                                let all = all.to_lowercase();
+                                let part =
+                                    |part: &String| part.len() < all.len() && all.contains(part);
+                                long || picked.iter().any(part)
+                            })
+                    });
+                    // The initial of "Orlov S\nV Ltd" is a line of its own.
+                    let initial = words.rsplit_once('\n');
+                    let halved =
+                        halved || initial.is_some_and(|(_, last)| last.chars().count() == 1);
+                    // Once it stands so, what the user does beside it changes nothing.
+                    let halved = match halved {
+                        true => {
+                            self.parted.insert((id.clone(), place.id));
+                            true
+                        }
+                        false => self.parted.contains(&(id.clone(), place.id)),
+                    };
+                    if !halved && name.is_some_and(|name| name.category == Category::Person) {
+                        return Err(format!("{words:?} with {form:?} is a person in {id}"));
+                    }
+                    let (one, first) = all.entry(place.number).or_insert((form, words));
+                    if *one != form {
+                        return Err(format!("{first:?} and {words:?} are of one firm"));
+                    }
+                }
+            }
+        }
+        Ok(())
+    }
+
     /// Plays one step. An error is a broken rule.
     pub fn play(&mut self, world: &mut World, step: &str) -> Result<(), String> {
         let before = world.clone();
@@ -2444,6 +2682,41 @@ impl Judge {
             sound(world, &id)?;
         }
         self.one_person_each(world)?;
+        // Which words are a name, and whose: the user, a find just as it is,
+        // and one over a line end, which may take any words for a person's.
+        let says = [
+            "scan",
+            "mark",
+            "fix",
+            "keep",
+            "keep-one",
+            "not",
+            "not-one",
+            "ask",
+            "same",
+            "merge",
+            "list-merge",
+            "give",
+            "org",
+            "double",
+            "instead",
+            "over",
+            "after",
+        ];
+        self.picks(&before, letter, act);
+        // A firm that the user's own list calls a person is one everywhere.
+        let listed = verb == "add" && act.contains("ООО");
+        if says.contains(&verb) || listed || verb == "detect" && act.contains("\\n") {
+            let letters = match listed {
+                true => world.letters.keys().cloned().collect(),
+                false => vec![letter.to_owned()],
+            };
+            for letter in letters {
+                let told = self.told.entry(letter).or_default();
+                told.push(act.replace("\\n", "\n"));
+            }
+        }
+        self.one_firm_each(world)?;
         if verb == "move" {
             joins_by_full_name(world, &before, letter)?;
             apart_stays_apart(world, &before, letter)?;
@@ -2728,6 +3001,8 @@ impl Judge {
                 let alone = line.split(' ').filter(|w| {
                     person
                         && says_who(w, &line)
+                        // Of a firm that the user gave to a person.
+                        && !super::world::no_find(w, Category::Organization)
                         // What a comment says is no part of a name.
                         && !words.contains("<!--")
                         && w.starts_with(char::is_uppercase)
@@ -3166,12 +3441,17 @@ impl Judge {
                 let len = |w: &&str| {
                     let seen = w.replace("/Bob)", ")").replace("](https://x.invalid)", " ");
                     let seen = seen.replace("_\u{200e}", "").replace('\u{200e}', "");
-                    stems(&seen.replace(['@', '+', '/'], " ")).len() + inner(w)
+                    // The form of a firm that the user gave a person is no name.
+                    let bare = LEGAL_FORMS.iter().find_map(|form| seen.strip_suffix(form));
+                    let form = usize::from(bare.is_some());
+                    let all = stems(&seen.replace(['@', '+', '/'], " ")).len() + inner(w);
+                    (all, all - form)
                 };
                 let sure = words.clone().filter(|(_, sure)| *sure);
-                let most = sure.map(|(w, _)| len(&w)).max().unwrap_or_default();
+                let needs = sure.map(|(w, _)| if person { len(&w).1 } else { len(&w).0 });
+                let most = needs.max().unwrap_or_default();
                 let full: Vec<_> = (words.map(|(w, _)| w))
-                    .filter(|w| len(w) >= most || w.contains('\u{200e}') || w.contains(".'"))
+                    .filter(|w| len(w).0 >= most || w.contains('\u{200e}') || w.contains(".'"))
                     .collect();
                 // "Same as…" says that both are one: either may name him.
                 let is_same = self
@@ -3183,9 +3463,12 @@ impl Judge {
                         all.contains(&seen_letters(&said))
                             && full.iter().any(|w| all.contains(&seen_letters(w)))
                     });
-                // The user may give somebody what is left of "Hart's".
+                // The user may give somebody what is left of "Hart's", or what a
+                // scan took with another firm's form.
+                let form = self.has_form_of(world, &sent.letter, number, &said);
                 if names.group(number).len() == 1
                     && said != "'s"
+                    && !form
                     && !full.is_empty()
                     && !is_same
                     && !full.iter().any(|w| seen_letters(w) == seen_letters(&said))
@@ -3359,10 +3642,13 @@ fn decides(world: &World, before: &World, letter: &str, act: &str) -> Result<(),
                 && !somebody();
             let longer = |q: &&Place| {
                 let full = q.words.as_deref().map(stems).unwrap_or_default();
-                // "Elm Row" is the whole name of "Elm Row Ltd".
+                // "Elm Row" is the whole name of "Elm Row Ltd", and «Кедр» that
+                // of "ООО «Кедр»".
                 let line = q.words.as_deref().map(on_one_line);
                 let bare = line.as_deref().and_then(|line| match firm {
-                    true => (LEGAL_FORMS.iter()).find_map(|form| line.strip_suffix(form)),
+                    true => (LEGAL_FORMS.iter())
+                        .find_map(|form| line.strip_suffix(form))
+                        .or_else(|| line.strip_prefix("ООО ")),
                     false => without_form(line),
                 });
                 let bare = bare.map(stems);
@@ -3751,10 +4037,7 @@ fn leaves_just_that(
         };
         // One answer is for a firm with and without its legal form, and what
         // nobody sees or reads at a word's edge is no part of it.
-        let bare = |m: &Mention| {
-            let words = m.words.trim_matches(|c: char| !c.is_alphanumeric());
-            words.to_owned()
-        };
+        let bare = |m: &Mention| on_one_line(m.words.trim_matches(|c: char| !c.is_alphanumeric()));
         let as_all =
             !verb.ends_with("one") && (same_firm(&o.words, &m.words) || bare(o) == bare(&m));
         if gone && !as_all && !waits(o) && (is_name() || known(world)) {
@@ -5443,7 +5726,23 @@ fn sound(world: &mut World, id: &str) -> Result<(), String> {
     let over = |at: Range<usize>| {
         (d.state.places.iter()).any(|p| p.range.start <= at.start && at.end <= p.range.end)
     };
-    if let Some(find) = d.state.finds.iter().find(|find| over(at(find))) {
+    // The person that a search found in a firm's name stays found.
+    let in_firm = |find: &Find| {
+        let words = &d.real_text()[d.state.real(find.range.start)..d.state.real(find.range.end)];
+        let firm = |place: &Place| {
+            let said = on_one_line(place.words.as_deref().unwrap_or_default());
+            // Also where it begins with the form.
+            let form = |form: &&str| format!(" {said}").contains(*form);
+            let name = names.get(names.root(place.number));
+            name.is_some_and(|name| name.category == Category::Organization)
+                && said.len() > on_one_line(words).len()
+                && (LEGAL_FORMS.iter().any(form) || said.starts_with("ООО"))
+        };
+        let mut places = d.state.places.iter();
+        let place = places.find(|p| p.range.start == find.range.start.offset);
+        find.category == Category::Person && !find.guess && place.is_some_and(firm)
+    };
+    if let Some(find) = (d.state.finds.iter()).find(|find| over(at(find)) && !in_firm(find)) {
         return Err(format!("{id}: {find:?} was decided in {:?}", d.state));
     }
     // Forget leaves her words in no Undo.
@@ -5938,6 +6237,95 @@ pub fn may_stay(steps: &[String], words: &str, number: Number) -> bool {
     let full: Vec<_> = places.collect();
     let at = d.state.text.find(words).expect("it has them");
     (judge.known).none_there(d, &owner, &(at..at + words.len()), &full, number)
+}
+
+/// What the checks say of a Vault if the user never did these steps, and it was
+/// mdoc.
+pub fn joined(steps: &[String]) -> Result<(), String> {
+    let mut world = World::default();
+    for step in steps {
+        world.step(step).map_err(|why| format!("{why:?}"))?;
+    }
+    for held in world.letters.values_mut() {
+        for place in &mut held.d.state.places {
+            (place.by_hand, place.corrected) = (false, false);
+        }
+    }
+    Judge::default().one_firm_each(&world)
+}
+
+/// What the checks say of letter A if `words`, in its first place, were still
+/// stored as found.
+pub fn still_found(steps: &[String], words: &str, category: Category) -> Result<(), String> {
+    let mut world = World::default();
+    for step in steps {
+        world.step(step).map_err(|why| format!("{why:?}"))?;
+    }
+    let state = &mut world.letters.get_mut("A").expect("it").d.state;
+    let offset = state.places[0].range.start;
+    let said = state.places[0].words.as_deref().expect("its words");
+    let inside = said.find(words).expect("it has them");
+    let at = |inside| At { offset, inside };
+    state.finds = vec![Find::new(at(inside)..at(inside + words.len()), category)];
+    sound(&mut world, "A")
+}
+
+/// What the checks say of the last step, a Fix, if mdoc made the corrected
+/// words `number`'s.
+pub fn fixed_as(steps: &[String], number: Number) -> Result<(), String> {
+    let (last, first) = steps.split_last().expect("some steps");
+    let mut world = World::default();
+    for step in first {
+        world.step(step).map_err(|why| format!("{why:?}"))?;
+    }
+    let before = world.clone();
+    world.step(last).map_err(|why| format!("{why:?}"))?;
+    let (letter, act) = last.split_once(": ").expect("a letter");
+    let places = &mut world.letters.get_mut(letter).expect("it").d.state.places;
+    let old = &before.letters[letter].d.state.places;
+    for place in places.iter_mut().filter(|p| p.corrected) {
+        if !old.iter().any(|q| q.words == place.words) {
+            place.number = number;
+        }
+    }
+    decides(&world, &before, letter, act)
+}
+
+/// The same where the checks know what was found and marked.
+pub fn joined_beside(steps: &[String]) -> Result<(), String> {
+    let (mut world, mut judge) = (World::default(), Judge::default());
+    for step in steps {
+        let before = world.clone();
+        world.step(step).map_err(|why| format!("{why:?}"))?;
+        let (letter, act) = step.split_once(": ").unwrap_or_default();
+        judge.picks(&before, letter, act);
+        if act.starts_with("same ") {
+            let told = judge.told.entry(letter.to_owned()).or_default();
+            told.push(act.to_owned());
+        }
+    }
+    for held in world.letters.values_mut() {
+        for place in &mut held.d.state.places {
+            (place.by_hand, place.corrected) = (false, false);
+        }
+    }
+    judge.one_firm_each(&world)
+}
+
+/// The numbers that may be called `said` in A though that begins with the form
+/// of another firm.
+pub fn with_form_of(steps: &[String], said: &str) -> Vec<Number> {
+    let (mut world, mut judge) = (World::default(), Judge::default());
+    for step in steps {
+        let before = world.clone();
+        world.step(step).expect("a sound step");
+        let (letter, act) = step.split_once(": ").unwrap_or_default();
+        judge.picks(&before, letter, act);
+    }
+    let all = world.letters["A"].d.state.places.iter().map(|p| p.number);
+    let all: BTreeSet<Number> = all.collect();
+    let has = |number: &Number| judge.has_form_of(&world, "A", *number, said);
+    all.into_iter().filter(has).collect()
 }
 
 /// One random sequence; a broken one comes back shortened, with the rule.

@@ -1,10 +1,9 @@
 ---
-status: known-flaw
+status: pass
 flaw: org-as-person
 issue: 548
 kind: judgment
 source: probe-r2
-expect: boundary: gold ORG "BRINDLE HARRIERS LLC"; proposed ORG "BRINDLE HARRIERS"
 ---
 <!-- SPDX-License-Identifier: CC0-1.0; synthetic, invented values only. -->
 # Judgment

@@ -217,7 +217,7 @@ impl Project<'_> {
             find.guess = !find.corrected && (find.guess || raised);
             open.finds.push(find);
         }
-        decided(open);
+        decided(open, self.names);
         new
     }
 
@@ -339,7 +339,7 @@ impl Project<'_> {
                     .any(|m| m.by_hand() && m.name() == Some(number) && m.over(&range));
                 put(d, open, project.names, range, number, by_hand);
             }
-            decided(open);
+            decided(open, project.names);
             Ok(Vec::new())
         })
     }
@@ -367,7 +367,7 @@ impl Project<'_> {
             for range in taken.into_iter().flatten() {
                 put(d, open, project.names, range, number, true);
             }
-            decided(open);
+            decided(open, project.names);
             Ok(Vec::new())
         })
     }
@@ -471,7 +471,7 @@ impl Project<'_> {
                     });
                 }
             }
-            decided(open);
+            decided(open, project.names);
             Ok(rejected)
         })?;
         // Another name in the words is a question like any other.
@@ -555,7 +555,7 @@ impl Project<'_> {
             if by_hand {
                 open.marks.push(new);
                 open.sort();
-                decided(open);
+                decided(open, project.names);
                 return Ok(was);
             }
             let text = &open.text;
@@ -569,7 +569,7 @@ impl Project<'_> {
             });
             open.marks = kept;
             project.decide_again(d, open, number, std::iter::once(new).chain(again).collect())?;
-            decided(open);
+            decided(open, project.names);
             Ok(was)
         })
     }
@@ -728,11 +728,16 @@ impl Project<'_> {
         }
         // Typed again as it was: what stands there stays.
         whole.retain(|(range, new)| d.state.text.get(range.clone()) != Some(new));
-        self.commit(d, |_, d, open| {
+        self.commit(d, |project, d, open| {
             for (Range { start, end }, new) in whole.iter().rev() {
                 open.needs_scan = true;
                 let start = real(&d.state, (*start).into());
-                write(open, start..real(&d.state, (*end).into()), new);
+                write(
+                    open,
+                    start..real(&d.state, (*end).into()),
+                    new,
+                    project.names,
+                );
             }
             Ok(Vec::new())
         })?;
@@ -998,7 +1003,15 @@ fn correct_find(open: &mut Open, was: &Span, range: Range<usize>, category: Cate
     decide_anew(open, &range);
     // Another name in it that the user lets go of is still asked about.
     let inside = |at: &Range<usize>| was.range.start <= at.start && at.end <= was.range.end;
-    (open.finds).retain(|f| !(inside(&f.range) && overlap(&f.range, &range)));
+    // So is the person in a firm, whichever words are the firm's.
+    let hers = |f: &Span| {
+        was.category == Category::Organization
+            && f.category == Category::Person
+            && !f.guess
+            && f.range != was.range
+            && f.range != range
+    };
+    (open.finds).retain(|f| hers(f) || !(inside(&f.range) && overlap(&f.range, &range)));
     cut_off(open, &was.range, &range, was.category, corrected);
     // Other words that were corrected are cut, too.
     let (cut, kept): (Vec<_>, Vec<_>) =
@@ -1100,8 +1113,10 @@ fn put(
     open.sort();
 }
 
-/// A find is what is still to decide.
-fn decided(open: &mut Open) {
+/// A find is what is still to decide. The person found in a replaced firm stays
+/// found, as the firm's alias says nothing of them: with "Sabine Müller Ltd"
+/// replaced, "Müllers" is still somebody.
+fn decided(open: &mut Open, names: &Names) {
     open.leave_aliases();
     if open.finds.is_empty() {
         return;
@@ -1111,7 +1126,7 @@ fn decided(open: &mut Open) {
         let text = Text::of(&open.text, &open.cuts());
         open.finds
             .iter()
-            .filter(|f| !text.covered(&f.range, &over))
+            .filter(|f| !text.covered(&f.range, &over) || (!f.corrected && open.in_firm(f, names)))
             .cloned()
             .collect()
     };
@@ -1304,7 +1319,7 @@ impl Around {
 }
 
 /// `new` over `range` of the real words. No place is cut by it.
-fn write(open: &mut Open, range: Range<usize>, new: &str) {
+fn write(open: &mut Open, range: Range<usize>, new: &str, names: &Names) {
     let (start, end) = (range.start, range.end);
     let cuts = |x: &Range<usize>| match start < end {
         true => x.start < end && start < x.end,
@@ -1377,7 +1392,7 @@ fn write(open: &mut Open, range: Range<usize>, new: &str) {
             }
         }
     }
-    decided(open);
+    decided(open, names);
 }
 
 impl State {

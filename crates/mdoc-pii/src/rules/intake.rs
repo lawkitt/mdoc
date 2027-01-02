@@ -3,9 +3,9 @@
 //! forms of the people in the text are added.
 use super::{
     Document, Find, Project,
-    firm::{has_form, only_form},
+    firm::{around, has_form, only_form, whole, without_forms},
     open::{Mark, Open, cuts_alias, named, overlap},
-    words::{Breaks, ByPlace, Text, Words, only_roles, rejoined, widened},
+    words::{Breaks, ByPlace, HYPHENS, Text, Words, only_roles, rejoined, widened},
 };
 use crate::{
     Category, Detection, Recognizer, detected_span,
@@ -18,8 +18,11 @@ use crate::{
     wordings::own_aliases,
 };
 use std::{
-    collections::{BTreeMap, HashSet},
+    borrow::Cow,
+    cell::OnceCell,
+    collections::{BTreeMap, BTreeSet, HashSet},
     ops::Range,
+    rc::Rc,
 };
 use unicode_normalization::char::is_combining_mark;
 
@@ -39,6 +42,15 @@ impl Project<'_> {
             }
         }
         without_words(&mut nameless);
+        // What the user listed is just that.
+        let listed = detected
+            .iter()
+            .filter(|one| one.recognizer == Recognizer::UserList);
+        let listed: Vec<_> = listed.map(|one| one.range.clone()).collect();
+        let read = detected
+            .iter()
+            .filter(|one| one.category == Category::Person);
+        let read: Vec<_> = read.map(|one| one.range.clone()).collect();
         let mut finds = settled(d, detected, &open.text, &nameless)?;
         let own = own_aliases(&d.state.text);
         let aliases = || d.state.places.iter().map(|place| &place.range).chain(&own);
@@ -101,6 +113,59 @@ impl Project<'_> {
                 find.range = wide.start.into()..wide.end.into();
             }
         }
+        let is_firm = |find: &&Find| {
+            find.category == Category::Organization && has_form(&d.state.text[shown(find)])
+        };
+        let read_firms: Vec<_> = finds.iter().filter(is_firm).map(shown).collect();
+        // "Row" found in "Elm Row" is no person where the scan read "Elm Row
+        // Ltd" as a firm, but where "Elm Row" is a person's whole name, too.
+        let named_as = |find: &Find| {
+            let words = Words::named(&d.state.text[shown(find)], Some(find.category));
+            (Rc::new(words), find.category)
+        };
+        let seen = OnceCell::new();
+        let seen = || seen.get_or_init(|| self.seen(&d.id, &open));
+        let person = |mark: &Mark| mark.name().is_some_and(|n| self.names.is_person(n));
+        let nobody = read.is_empty() && !open.marks.iter().any(person);
+        let bare: Vec<Range<usize>> = match nobody || read_firms.is_empty() {
+            false => {
+                let people = finds
+                    .iter()
+                    .filter(|find| find.category == Category::Person);
+                let names = people.chain(finds.iter().filter(is_firm)).map(named_as);
+                let mut met = HashSet::new();
+                (without_forms(&names.collect::<Vec<_>>()).iter())
+                    .filter(|(_, bare)| met.insert(bare.written.clone()))
+                    .flat_map(|(_, bare)| text.occurrences(bare, false))
+                    .collect()
+            }
+            _ => Vec::new(),
+        };
+        let (by_bare, by_firm) = (ByPlace::of(bare.iter()), ByPlace::of(read_firms.iter()));
+        let firm_of = |own: &Range<usize>| {
+            let mut near = by_bare.touched(own).into_iter().map(|at| &bare[at]);
+            let whole = near.find(|at| {
+                own != *at
+                    && at.start <= own.start
+                    && own.end <= at.end
+                    && by_firm.touched(at).is_empty()
+            });
+            let person = |at: &Range<usize>| {
+                let words = &d.state.text[at.clone()];
+                seen().is_person(&Words::named(words, Some(Category::Organization)))
+            };
+            whole.filter(|at| {
+                !aliases().any(|alias| overlap(alias, at)) && !stopped(own, at) && !person(at)
+            })
+        };
+        let mut firms = read_firms.clone();
+        for find in (finds.iter_mut()).filter(|find| find.category == Category::Person) {
+            if let Some(at) = firm_of(&shown(find)) {
+                find.range = at.start.into()..at.end.into();
+                find.category = Category::Organization;
+                firms.push(at.clone());
+            }
+        }
         let placed = open.marks.iter().filter_map(|mark| {
             let person = self.names.is_person(mark.name()?);
             person.then(|| &open.text[mark.range.clone()])
@@ -108,7 +173,21 @@ impl Project<'_> {
         let found = (finds.iter())
             .filter(|find| find.category == Category::Person)
             .map(|find| &d.state.text[find.range.start.offset..find.range.end.offset]);
-        let mut people: Vec<&str> = placed.chain(found).collect();
+        // "Ann Lee", read in "Ann Lee Ltd", is a person elsewhere.
+        let by_place = ByPlace::of(firms.iter());
+        let in_firm = |at: &&Range<usize>| {
+            let mut near = by_place.touched(at).into_iter().map(|firm| &firms[firm]);
+            near.any(|firm| firm.start <= at.start && at.end <= firm.end && firm != *at)
+        };
+        let in_firms = read.iter().filter(in_firm);
+        let in_firms: BTreeSet<&str> = in_firms.map(|at| &d.state.text[at.clone()]).collect();
+        // They are looked for only beside the firms: a letter may have many.
+        let mut beside = Cow::Borrowed(&d.state.text[..]);
+        for firm in firms.iter().filter(|_| !in_firms.is_empty()) {
+            let marks = ";".repeat(firm.len());
+            beside.to_mut().replace_range(firm.clone(), &marks);
+        }
+        let mut people: Vec<&str> = placed.chain(found).chain(in_firms.clone()).collect();
         let mut met = HashSet::new();
         people.retain(|words| met.insert(*words));
         // "Le" of "Le Bihan" is nobody.
@@ -119,16 +198,28 @@ impl Project<'_> {
             let words = &d.state.text[find.range.start.offset..find.range.end.offset];
             find.category != Category::Person || !particles.contains(&words)
         });
-        let mut forms = person_forms_in(&d.state.text, &people);
-        forms.extend(placed_initials(&d.state.text, &people));
+        let mut forms = person_forms_in(&beside, &people);
+        forms.extend(placed_initials(&beside, &people));
+        // So is "Lee" of "Lee Ltd".
+        let letter = |c: char| c.is_alphabetic() || HYPHENS.contains(&c);
+        let alone = |words: &&str| words.chars().count() > 2 && words.chars().all(letter);
+        // Where the rules find a word of these people themselves.
+        let mut words = Vec::new();
+        for word in in_firms.into_iter().filter(alone) {
+            let word = Words::named(word, Some(Category::Person));
+            let found = text.occurrences(&word, true);
+            // Of a "Daniel Lee", too, where another document has a "Lee".
+            if found.iter().any(|at| text.half_of(at).is_some()) && seen().says(&word) {
+                words.extend(found.iter().cloned());
+            }
+            forms.extend(found);
+        }
         for form in &mut forms {
             *form = text.without_next(form.clone());
         }
         let halves: Vec<bool> = (forms.iter())
             .map(|form| text.half_of(form).is_some())
             .collect();
-        // Where the rules find a word of these people themselves.
-        let mut words = Vec::new();
         if halves.contains(&true) {
             let alone =
                 (people.iter()).flat_map(|name| Words::named(name, Some(Category::Person)).alone());
@@ -158,9 +249,45 @@ impl Project<'_> {
         let breaks = Breaks::new();
         let person = |form: Range<usize>| {
             let form = widened(&d.state.text, form, &cuts, &breaks);
-            Find::new(form.start.into()..form.end.into(), Category::Person)
+            let (at, category) = match firm_of(&form) {
+                Some(firm) => (firm, Category::Organization),
+                None => (&form, Category::Person),
+            };
+            Find::new(at.start.into()..at.end.into(), category)
         };
         finds.extend(forms.into_iter().map(person));
+        // With its legal form beside it, a name is a firm's: "Lee Ltd".
+        let found: Vec<_> = finds.iter().map(shown).collect();
+        let mut firms = Vec::new();
+        for find in &finds {
+            // "Smith" of "Smith-Jones" is found as all of it.
+            let at = widened(&d.state.text, shown(find), &cuts, &breaks);
+            let person = match find.category {
+                Category::Person => true,
+                Category::Organization => false,
+                _ => continue,
+            };
+            let whole = |word| whole(&text, &d.state.text, &found, word);
+            let wide = around(&d.state.text, &at, person, whole);
+            let Some(wide) = wide.filter(|_| !listed.contains(&at)) else {
+                continue;
+            };
+            let has = |a: &Range<usize>, b: &Range<usize>| a.start <= b.start && b.end <= a.end;
+            let other =
+                |one: &Range<usize>| overlap(one, &wide) && !has(&wide, one) && !has(one, &wide);
+            if !found.iter().any(other)
+                && !aliases().any(|alias| overlap(alias, &wide))
+                && !stopped(&at, &wide)
+                && text.takes_alias(&wide).is_ok()
+            {
+                firms.push(Find::new(
+                    wide.start.into()..wide.end.into(),
+                    Category::Organization,
+                ));
+            }
+        }
+        // Beside it, as the name is one elsewhere, too.
+        finds.extend(firms);
         finds.sort_by_key(|find| find.range.start);
         Some(finds)
     }

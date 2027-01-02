@@ -2,6 +2,7 @@
 //! about them, in positions of those.
 use super::{
     Names,
+    firm::has_form,
     records::{At, Find, Left, LeftAsIs, Number, Once, Place, PlaceId, State, Wide},
     words::Over,
 };
@@ -307,6 +308,24 @@ impl Open {
             fixed.any(|one| overlap(one, &find.range))
         };
         self.finds.iter().filter(move |find| !over(find))
+    }
+
+    /// Whether a search found a person at `find`, and a firm is replaced over their
+    /// last word that has others beside it: "Ann Lee" with "Lee Ltd" replaced, too.
+    pub fn in_firm(&self, find: &Span, names: &Names) -> bool {
+        let at = &find.range;
+        let firm = (self.marks).get(self.marks.partition_point(|mark| mark.range.end < at.end));
+        let has = |mark: &Mark| {
+            overlap(&mark.range, at) && (mark.range.start < at.start || at.end < mark.range.end)
+        };
+        find.category == Category::Person
+            && !find.guess
+            && firm.is_some_and(|mark| {
+                let category = mark.name().and_then(|number| names.category(number));
+                category == Some(Category::Organization)
+                    && has(mark)
+                    && has_form(&self.text[mark.range.clone()])
+            })
     }
 
     /// Whether something is still said in `wide`, but not of all of it anew.
