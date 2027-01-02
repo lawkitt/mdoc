@@ -382,7 +382,10 @@ fn settled(
         if named(one.category) && over_lines(&one.range) {
             taken.extend(accepted.iter().map(|(start, end)| *start..*end));
         }
-        let mut parts = text.parts(&one.range, &taken, by_line);
+        // Over a line end only where no text follows.
+        let mut parts = text.parts(&one.range, &taken, |range| {
+            !by_line || view::wrapped_value(source, range, false)
+        });
         if !named(one.category) {
             // Half a number would be asked about in every other document.
             if parts.len() > 1 || has_label(source, one) {

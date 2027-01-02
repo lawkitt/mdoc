@@ -1,5 +1,5 @@
 The fixed cases of the names rebuild (#2170): 149 of the test model's 168, and
-730 on real words. `##` starts a case with an empty Vault, `--` goes on in the
+736 on real words. `##` starts a case with an empty Vault, `--` goes on in the
 one before. Steps stand in lines, or on one line with " / " between them;
 `world.rs` says what each does. `A@2` is a letter of Project 2,
 `A@0` an Unfiled one, `A` one of Project 1. `=` is what leaves, checked and recorded; `stands` the stored text.
@@ -2416,3 +2416,22 @@ A@1: doc Mr Lee\nElm Row Ltd / B@1: doc Ms Lee\nBoston is far. / C@1: doc Lee pa
 ## a name in a comment between two words, or a <br> in one, changes nothing for them
 A@1: doc We met Ann <!-- Bob Hart -->Lee today. / B@1: doc We met Ann today. / A: scan Ann / A: replace-one Ann#0 / A: scan Bob Hart / A: replace Bob Hart / B: detect Ann / B: all / B: stands We met PERSON_3 today.
 A@2: doc <!-- <br> -->We met Ann<br>Lee today. / B@2: doc We met Ann today. / A: detect Ann / A: all / B: detect Ann / B: all / B: stands We met PERSON_5 today.
+## kept words where only the link's address was replaced are asked about again in a Project, on each side of the link
+A@0: doc So A. [Stone](https://x.invalid/Bob) paid. / A: detect A. [Stone / A: keep A. [Stone](https://x.invalid/Bob) / A: mark Bob / A: all / A: move 1 / A: asks Stone / A: refused / A: detect A. [Stone / A: asks Stone / A: refused / A: all / A: stands So A. [PERSON_2](https://x.invalid/PERSON_1) paid. / A: hand / A: reads PERSON_2 met PERSON_1. => Stone met Bob.
+B@0: doc So Ann **[Stone](https://x.invalid/Bob)** paid. / B: detect Ann **[Stone / B: keep Ann **[Stone](https://x.invalid/Bob)** / B: mark Bob / B: all / B: move 2 / B: asks Ann|Stone / B: refused / B: all / B: stands So PERSON_4 **[PERSON_5](https://x.invalid/PERSON_3)** paid.
+## the kept name is asked about to its end, also with a soft hyphen or a format in it
+A@0: doc So Ms [Mac&shy;donald](https://x.invalid/Bob) paid. / A: detect Ms [Mac&shy;donald / A: keep Ms [Mac&shy;donald](https://x.invalid/Bob) / A: mark Bob / A: all / A: move 1 / A: asks Mac&shy;donald / A: all / A: stands So Ms [PERSON_2](https://x.invalid/PERSON_1) paid.
+B@0: doc So Ms [Mac​donald](https://x.invalid/Bob) paid. / B: detect Ms [Mac​donald / B: keep Ms [Mac​donald](https://x.invalid/Bob) / B: mark Bob / B: all / B: move 2 / B: asks Mac​donald / B: all / B: stands So Ms [PERSON_4](https://x.invalid/PERSON_3) paid.
+C@0: doc So Ms [Mac**don**ald](https://x.invalid/Bob) paid. / C: detect Ms [Mac**don**ald / C: keep Ms [Mac**don**ald](https://x.invalid/Bob) / C: mark Bob / C: all / C: move 3 / C: asks Mac**don**ald / C: all / C: stands So Ms [PERSON_6](https://x.invalid/PERSON_5) paid.
+## of a kept firm the "MS" is asked about, too, which is no title there
+A@0: doc So Acme [MS](https://x.invalid/Bob) paid. / A: detect Acme [MS=org / A: keep Acme [MS](https://x.invalid/Bob) / A: mark Bob / A: all / A: move 1 / A: asks Acme|MS / A: all / A: stands So ORG_2 [ORG_3](https://x.invalid/PERSON_1) paid.
+## a scan that finds a name over the start of such a link asks about each side, and the link stays one
+A@1: doc So Ann [Macdonald](https://x.invalid/Bob) paid. / A: mark Bob / A: all / A: detect Ann [Macdonald / A: asks Ann|Macdonald / A: all / A: stands So PERSON_2 [PERSON_3](https://x.invalid/PERSON_1) paid.
+B@2: doc So Acme MS [Group](https://x.invalid/Bob) paid. / B: mark Bob / B: all / B: detect Acme MS [Group=org / B: asks Acme MS|Group / B: all / B: stands So ORG_5 [ORG_6](https://x.invalid/PERSON_4) paid.
+## each side waits by itself after a move, too, and takes the format around it along
+A@0: doc So Acme [MS](https://x.invalid/Bob) paid. / A: detect Acme [MS=org / A: keep Acme [MS](https://x.invalid/Bob) / A: mark Bob / A: all / A: move 1 / A: replace Acme / A: asks MS / A: refused
+B@0: doc So Acme **West** [Group](https://x.invalid/Bob) paid. / B: detect Acme **West** [Group=org / B: keep Acme **West** [Group](https://x.invalid/Bob) / B: mark Bob / B: all / B: move 2 / B: all / B: stands So ORG_4 [ORG_5](https://x.invalid/PERSON_3) paid.
+## a side is a name with one letter and a digit, too, and the whole name stays known
+A@1: doc So 3M [Corp](https://x.invalid/Bob) paid. / A: mark Bob / A: all / A: detect 3M [Corp=org / A: asks 3M / A: all / A: asks
+B@0: doc So Quennell [Estates](https://x.invalid/Bob) paid. / B: detect Quennell [Estates=org / B: keep Quennell [Estates](https://x.invalid/Bob) / B: mark Bob / B: all / B: move 2 / B: asks Quennell|Estates
+C@2: doc We paid quennell estates yesterday. / C: asks quennell estates

@@ -1709,6 +1709,21 @@ impl<'s> Text<'s> {
         words
     }
 
+    /// `range` from the first word of the name in it to the last, without a
+    /// `person`'s title before it and a link's address.
+    pub fn name_in(&self, range: &Range<usize>, person: bool) -> Range<usize> {
+        let mut words: Vec<_> = (self.touched(range))
+            .filter(|w| !self.is_syntax(&w.at))
+            .collect();
+        self.only_words(&mut words, |w| &w.at);
+        words.sort_by_key(|w| w.at.start);
+        let first = words.iter().find(|w| !person || !self.no_word_of(w));
+        let end = words.iter().map(|w| w.at.end).max();
+        (first.zip(end)).map_or(range.clone(), |(first, end)| {
+            first.at.start.max(range.start)..end.min(range.end)
+        })
+    }
+
     /// Whether the words `at` show the name at `range` in them to a reader.
     pub fn reads(&self, at: &Range<usize>, range: &Range<usize>) -> bool {
         self.reading.excuses(at, range)
@@ -1795,13 +1810,13 @@ impl<'s> Text<'s> {
     /// The parts of `found` that are each something to ask about, where no
     /// alias can take the place of all of it: from each word on as many as one
     /// alias can stand for, and none of `places`, where an alias is already.
-    /// `by_line`: over a line end only where no text follows them. A word that
-    /// Markdown cuts in two is one of them, though no alias fits.
+    /// `one`: whether the words at a range may be one of them. A word that
+    /// Markdown cuts in two is one, though no alias fits.
     pub(crate) fn parts(
         &self,
         found: &Range<usize>,
         places: &[Range<usize>],
-        by_line: bool,
+        one: impl Fn(&Range<usize>) -> bool,
     ) -> Vec<Range<usize>> {
         let taken = |at: &Range<usize>| places.iter().any(|place| overlap(place, at));
         let mut words: Vec<Range<usize>> = (self.touched(found).map(|w| w.at.clone()))
@@ -1814,9 +1829,7 @@ impl<'s> Text<'s> {
         while let Some(first) = rest.first() {
             let fits = |to: &usize| {
                 let range = first.start..rest[to - 1].end;
-                (!by_line || crate::view::wrapped_value(self.source, &range, false))
-                    && self.takes_alias(&range).is_ok()
-                    && !taken(&range)
+                one(&range) && self.takes_alias(&range).is_ok() && !taken(&range)
             };
             let to = (1..=rest.len()).rev().find(fits).unwrap_or(1);
             parts.push(first.start..rest[to - 1].end);
@@ -1835,6 +1848,37 @@ impl<'s> Text<'s> {
             }
             _ => parts,
         }
+    }
+
+    /// The name at `range` on each side of a link with one of `places` in its
+    /// address: "Ann" and "Lee" of "Ann [Lee](https://x.invalid/PERSON_1)".
+    /// Not a lone "A.", a "Ms" or a "Ltd" there; if there is nothing else, or
+    /// it is no name, all of it.
+    pub(crate) fn sides(
+        &self,
+        range: &Range<usize>,
+        places: &[Range<usize>],
+        category: Category,
+    ) -> Vec<Range<usize>> {
+        let free = |at: &Range<usize>| !places.iter().any(|place| overlap(place, at));
+        let whole = |at: &Range<usize>| self.takes_alias(at).ok().filter(free);
+        let parts = self.parts(range, places, |at| whole(at).is_some());
+        let name = |part: &&Range<usize>| {
+            let words = &self.source[(*part).clone()];
+            words.contains(char::is_alphabetic)
+                && words.chars().filter(|c| c.is_alphanumeric()).count() > 1
+                && match category {
+                    Category::Person => !Words::of(words).nobody(),
+                    _ => !super::firm::only_form(words),
+                }
+        };
+        let names: Vec<_> = parts.iter().filter(name).cloned().collect();
+        let of_words = matches!(category, Category::Person | Category::Organization);
+        if !of_words || names.is_empty() && free(range) {
+            return vec![range.clone()];
+        }
+        let names = names.into_iter();
+        names.map(|part| whole(&part).unwrap_or(part)).collect()
     }
 
     pub(crate) fn is_syntax(&self, range: &Range<usize>) -> bool {

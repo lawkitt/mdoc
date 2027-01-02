@@ -775,11 +775,21 @@ impl<'a> Seen<'a> {
                 (over.iter()).any(|o| overlap(o, range) && !overlap(o, &find.range))
             };
             match self.text.takes_alias(&find.range) {
-                Ok(range) if !new(&range) => (Span { range, ..find }, false),
-                _ => (find, true),
+                Ok(range) if !new(&range) => vec![(Span { range, ..find }, false)],
+                // No alias can take the place of a link with one in its address.
+                Ok(_) if matches!(find.category, Category::Person | Category::Organization) => {
+                    let parts = self.text.sides(&find.range, over, find.category);
+                    if parts == [find.range.clone()] {
+                        return vec![(find, true)];
+                    }
+                    let part = |range| (Span::new(range, find.category), false);
+                    parts.into_iter().map(part).collect()
+                }
+                _ => vec![(find, true)],
             }
         };
-        let mut all: Vec<(Span, bool)> = all.into_iter().map(|find| placed(find, &marks)).collect();
+        let all = all.into_iter().flat_map(|find| placed(find, &marks));
+        let mut all: Vec<(Span, bool)> = all.collect();
         // The longest first; of another one over it, what is left. One that
         // no alias can replace hides none that an alias can.
         all.sort_by_key(|(find, blocked)| {
@@ -811,7 +821,7 @@ impl<'a> Seen<'a> {
             }
             let mut over = marks.clone();
             over.extend(taken.iter().map(|(other, _)| other.range.clone()));
-            for (rest, blocked) in rest.into_iter().map(|rest| placed(rest, &over)) {
+            for (rest, blocked) in rest.into_iter().flat_map(|rest| placed(rest, &over)) {
                 under.add(&rest.range);
                 taken.push((rest, blocked));
             }
@@ -879,8 +889,10 @@ impl<'a> Seen<'a> {
                 && words
                     .ordinary_case((self.known_words).get_or_init(|| known_words(&self.wordings())))
         };
-        !(self.open.finds.iter()).any(|find| find.range == asked.range)
-            && (self.text.ordinary(&asked.range) || case())
+        let found = |find: &Span| {
+            find.range.start <= asked.range.start && asked.range.end <= find.range.end
+        };
+        !self.open.finds.iter().any(found) && (self.text.ordinary(&asked.range) || case())
     }
 
     /// `find` without what is under `over`, titles left alone aside. Beside
