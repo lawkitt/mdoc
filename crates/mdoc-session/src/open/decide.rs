@@ -578,7 +578,7 @@ impl OpenDocument {
     }
 
     /// Points at each of `ranges`, and leaves as they are, with `keep`, the
-    /// other places that are asked about only because of it.
+    /// other places with the same words that are asked about only because of it.
     pub fn point_at(
         &mut self,
         vault: Option<&Vault>,
@@ -599,12 +599,23 @@ impl OpenDocument {
             if !keep {
                 return Ok(());
             }
-            let mut asked = p.proposals(d);
-            asked.retain(|one| {
-                let one = at(d, one);
-                !was.iter().chain(&here).any(|other| meet(other, &one))
+            let asked = p.proposals(d);
+            let asked = asked.iter().map(|one| (at(d, one), one));
+            let (marked, mut others): (Vec<_>, Vec<_>) =
+                asked.partition(|(one, _)| here.iter().any(|mark| meet(mark, one)));
+            // "Maya Hart", asked about beside a marked "Maya", stays a question.
+            others.retain(|(one, _)| {
+                let same = |mark: &Range<usize>| {
+                    let mut place = vec![one.clone()];
+                    Project::alike(d, mark, &mut place);
+                    !place.is_empty()
+                };
+                !was.iter().any(|other| meet(other, one))
+                    && marked.iter().any(|(mark, _)| same(mark))
             });
-            let others: Vec<_> = asked.into_iter().map(|one| one.at).collect();
+            let others: Vec<_> = (others.into_iter())
+                .map(|(_, one)| one.at.clone())
+                .collect();
             p.leave(d, &others, Left::Keep(category))
         })
     }

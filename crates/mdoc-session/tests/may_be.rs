@@ -930,3 +930,15 @@ fn what_is_given_to_samuel_stays_his_when_another_is_separated() {
     second.separate(vault, alex).unwrap();
     assert_eq!(whose(&mut second), [Who::Known(alex), Who::Known(2)]);
 }
+
+/// "Mark, only this place" keeps the same words elsewhere, and nobody else.
+#[test]
+fn a_mark_for_one_place_keeps_no_other_name() {
+    let letters = Letters::new();
+    let text = "Maya called. I met Maya Hart. I met Daniel Hart. Then Maya left.";
+    let mut open = letters.letter(text, &[]);
+    open.point_at(None, std::slice::from_ref(&(0..4)), Category::Person, true)
+        .unwrap();
+    let asked: Vec<_> = open.asks().iter().map(|one| one.words.clone()).collect();
+    assert_eq!(asked, ["Maya", "Maya Hart", "Daniel Hart"]);
+}
