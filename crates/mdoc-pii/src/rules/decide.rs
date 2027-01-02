@@ -209,7 +209,15 @@ impl Project<'_> {
         let mut open = Open::of(&d.state);
         let at = real(&d.state, range.start)..real(&d.state, range.end);
         let breaks = Breaks::new();
-        let whole = words::whole(&open.text, at.clone(), &open.edges(), &breaks);
+        let whole =
+            |at: &Range<usize>| words::whole(&open.text, at.clone(), &open.edges(), &breaks);
+        // No word is asked about in part: the mark counts for all of it.
+        let at = words::uncut(&open.text, &at, &whole(&at));
+        // A question's edge in the word is none for the user.
+        let names = open.marks.iter().filter(|mark| mark.name().is_some());
+        let names = names.flat_map(|mark| [mark.range.start, mark.range.end]);
+        let at = Text::of(&open.text, &names.collect::<Vec<_>>()).over_marks(at);
+        let whole = whole(&at);
         let len = |at: &Range<usize>| Words::of(&open.text[at.clone()]).len();
         let holds = |find: &Span| {
             let inside = find.range.start <= whole.start && whole.end <= find.range.end;
@@ -246,9 +254,7 @@ impl Project<'_> {
                 there.extend((!find.corrected).then(|| find.range.clone()));
             }
         }
-        // No word is asked about in part, so all that was said of it goes.
-        let all = words::uncut(&open.text, &at, &whole);
-        decide_anew(&mut open, &all);
+        decide_anew(&mut open, &at);
         known_again(&mut open, &words, category);
         there.retain(|range| *range != at);
         for range in there {

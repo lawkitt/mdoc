@@ -1,5 +1,5 @@
 The fixed cases of the names rebuild (#2170): 149 of the test model's 168, and
-745 on real words. `##` starts a case with an empty Vault, `--` goes on in the
+749 on real words. `##` starts a case with an empty Vault, `--` goes on in the
 one before. Steps stand in lines, or on one line with " / " between them;
 `world.rs` says what each does. `A@2` is a letter of Project 2,
 `A@0` an Unfiled one, `A` one of Project 1. `=` is what leaves, checked and recorded; `stands` the stored text.
@@ -2458,3 +2458,11 @@ A: asks Daniel Harts / A: refused / A: all / A: = - PERSON_1\n- Ann Barrow-in-Fu
 A@0: doc Her son, Daniel Harts, saw Daniel Harts.\n\nDaniel James\nHarts left. / A: detect Daniel James\nHarts / A: keep Daniel Harts#0 / A: mark Daniel Harts#1
 A: mark Harts#0 / A: all / A: mark Daniel Hart#0 / A: asks Daniel Harts / A: refused / A: all / A: stands Her son, PERSON_1, saw PERSON_1.\n\nPERSON_1 left.
 A: copy / A: save PERSON_1 agreed. / A: saved Daniel James Harts agreed. / A: move 1 / A: asks
+## a mark that stops before the last letters counts for the whole word (#2357)
+A@1: doc Renée arrived. Renée left. / A: detect Renée / A: not Renée / A: mark René#0 / A: asks Renée|Renée / A: refused / A: all / A: = PERSON_1 arrived. PERSON_1 left.
+## and keeps the words that the user gave the name
+A@1: doc Ann Léger met Léger yesterday. / A: detect Ann Léger|Léger yesterday / A: replace Ann Léger / A: new Léger yesterday / A: fix Léger yesterday|Léger / A: not Léger / A: mark Lé / A: asks Léger / A: all / A: = PERSON_1 met PERSON_1 yesterday.
+## a word that bold cuts is one word
+A@1: doc Anna Rich**ards** met Anna Rich**mond**. / A: mark Anna Rich#0 / A: mark Anna Rich#1 / A: asks Anna Rich**ards**|Anna Rich**mond** / A: all / A: = PERSON_1 met PERSON_2.
+## but what nobody sees parts two words (27000001079)
+A@2: doc Paid by Maya\nHart‎and A. L.. Maya Hart paid. Daniel Hart left. / A: scan Maya Hart / A: not Maya Hart / A: mark Hart#0 / A: asks Hart|Hart|Hart / A: all / A: = Paid by Maya\nPERSON_1‎and A. L.. Maya PERSON_1 paid. Daniel PERSON_1 left.
