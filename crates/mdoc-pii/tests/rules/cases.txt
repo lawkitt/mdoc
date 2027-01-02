@@ -1,5 +1,5 @@
 The fixed cases of the names rebuild (#2170): 149 of the test model's 168, and
-722 on real words. `##` starts a case with an empty Vault, `--` goes on in the
+730 on real words. `##` starts a case with an empty Vault, `--` goes on in the
 one before. Steps stand in lines, or on one line with " / " between them;
 `world.rs` says what each does. `A@2` is a letter of Project 2,
 `A@0` an Unfiled one, `A` one of Project 1. `=` is what leaves, checked and recorded; `stands` the stored text.
@@ -2391,3 +2391,28 @@ A@1: doc So C Bob AB1234567 now. / A: scan Bob / A: all / A: over C |C / A: over
 B@2: doc So AB1234567 Bob C now. / B: scan Bob / B: all / B: over 567 |567 / B: over  C|C / B: detect AB1234567§C=id / B: asks AB1234567
 ## but the halves of a number on both sides of one are no find
 A@1: doc So 4420 Bob 7946 now. / A: scan Bob / A: all / A: detect 4420 § 7946=phone / A: asks
+## a firm or somebody else in the next line is no half of Ms Lee's name
+A@1: doc Dear Ms Lee\nBob Lee Ltd / B@1: doc Her son, Ann Lee, saw Lee.\n\nMr Ann Lee left. / A: detect Ms Lee|Bob Lee Ltd=org / A: all / B: detect Ann Lee / B: all / B: stands Her son, PERSON_3, saw PERSON_4.\n\nMr PERSON_3 left. / B: hand / B: reads PERSON_4 met PERSON_3. => Lee met Ann Lee.
+C@2: doc Ms Lee\nMaya Hart sat. / D@3: doc Mr Ann Lee left. Lee paid. / C: detect Ms Lee|Maya Hart / C: all / C: move 3 / D: detect Ann Lee / D: all / D: stands Mr PERSON_7 left. PERSON_8 paid.
+## the same beside a firm that the user made, and on one line
+A@1: doc Dear Ms Lee\nBob Lee sat. / B@1: doc Mr Ann Lee left. Lee paid. / A: detect Ms Lee|Bob Lee / A: org Bob Lee#0 / A: all / B: detect Ann Lee / B: all / B: stands Mr PERSON_3 left. PERSON_4 paid.
+C@2: doc Ms Lee Elm Row Ltd sat. / D@2: doc Mr Ann Lee left. Lee paid. / C: detect Ms Lee|Elm Row Ltd=org / C: all / D: detect Ann Lee / D: all / D: stands Mr PERSON_7 left. PERSON_8 paid.
+## nor is a word in another line, whatever it is
+A@1: doc Ms Lee\nManaging Director / B@1: doc Mr Ann Lee left. Lee paid. / A: detect Ms Lee / A: all / B: detect Ann Lee / B: all / B: stands Mr PERSON_2 left. PERSON_3 paid.
+A@2: doc Ms Lee\nHarbour Street 12 / B@2: doc Mr Ann Lee left. Lee paid. / A: detect Ms Lee / A: all / B: detect Ann Lee / B: all / B: stands Mr PERSON_5 left. PERSON_6 paid.
+A@3: doc Ms Lee\nElm Row Ltd / B@3: doc Mr Ann Lee left. Lee paid. / A: detect Ms Lee / A: all / B: detect Ann Lee / B: all / B: stands Mr PERSON_8 left. PERSON_9 paid.
+A@4: doc Ms Lee<br>Yesterday it rained. / B@4: doc Mr Ann Lee left. Lee paid. / A: detect Ms Lee / A: all / B: detect Ann Lee / B: all / B: stands Mr PERSON_11 left. PERSON_12 paid.
+## but one on its own line is, below another
+A@1: doc Managing Director\nAnn Lee sat. / B@1: doc Mr Ann Hart left. Ann paid. / A: mark Ann / A: all / B: detect Ann Hart / B: all / B: stands Mr PERSON_2 left. PERSON_2 paid.
+## nor does such a word join two letters: whether the next line is its other half is open
+A@1: doc We met Ann\nLee today. / B@0: doc We met Ann\nHart today. / A: detect Ann / A: all / B: detect Ann / B: all / B: move 1 / B: stands We met PERSON_2\nHart today.
+A@2: doc We met Ann\nLee today. / B@0: doc We met Bob\nLee today. / A: detect Lee / A: all / B: detect Lee / B: all / B: move 2 / B: stands We met Bob\nPERSON_4 today.
+A@3: doc Dear Ann\nPlease call. / B@0: doc Dear Ann\nThank you. / A: detect Ann / A: all / B: detect Ann / B: all / B: move 3 / B: stands Dear PERSON_6\nThank you.
+## a line ends where the reader sees it: at any <br>, but not in a comment
+A@1: doc Ms Lee<br class="sig" />Boston is far. / B@1: doc Mr Ann Lee left. Lee paid. / A: detect Ms Lee / A: all / B: detect Ann Lee / B: all / B: stands Mr PERSON_2 left. PERSON_3 paid.
+A@2: doc Ms Lee <!-- <br> -->Boston sat. / B@2: doc Mr Ann Lee left. Lee paid. / A: detect Ms Lee / A: all / B: detect Ann Lee / B: all / B: stands Mr PERSON_5 left. PERSON_5 paid.
+## a lone surname is nobody's where a Mr and a Ms have it, also when one stands above another line only
+A@1: doc Mr Lee\nElm Row Ltd / B@1: doc Ms Lee\nBoston is far. / C@1: doc Lee paid. / A: detect Mr Lee|Elm Row Ltd=org / A: all / B: detect Ms Lee / B: all / C: detect Lee / C: all / C: stands PERSON_4 paid.
+## a name in a comment between two words, or a <br> in one, changes nothing for them
+A@1: doc We met Ann <!-- Bob Hart -->Lee today. / B@1: doc We met Ann today. / A: scan Ann / A: replace-one Ann#0 / A: scan Bob Hart / A: replace Bob Hart / B: detect Ann / B: all / B: stands We met PERSON_3 today.
+A@2: doc <!-- <br> -->We met Ann<br>Lee today. / B@2: doc We met Ann today. / A: detect Ann / A: all / B: detect Ann / B: all / B: stands We met PERSON_5 today.

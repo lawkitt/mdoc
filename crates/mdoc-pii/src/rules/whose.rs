@@ -45,6 +45,8 @@ struct There {
     words: Rc<Words>,
     by_hand: bool,
     teaches: bool,
+    /// [`Used::may_be_somebody`].
+    may_be_somebody: bool,
     /// Not only once.
     stands: bool,
     only: Only,
@@ -87,8 +89,9 @@ impl Said {
                 (said.titles).extend(used.woman.map(|woman| (used.number, woman, at)));
                 let Some(words) = &used.words else { continue };
                 let (by_hand, teaches) = (used.by_hand, used.teaches);
-                let stands = !used.ids.is_empty();
-                match places.entry((used.number, words, by_hand, teaches, stands)) {
+                let (may_be_somebody, stands) = (used.may_be_somebody, !used.ids.is_empty());
+                let says = (by_hand, teaches, may_be_somebody, stands);
+                match places.entry((used.number, words, says)) {
                     Entry::Occupied(same) => also(&mut said.places[*same.get()].only, at),
                     Entry::Vacant(new) => {
                         new.insert(said.places.len());
@@ -97,6 +100,7 @@ impl Said {
                             words: said.words(words),
                             by_hand,
                             teaches,
+                            may_be_somebody,
                             stands,
                             only: Some(at),
                         });
@@ -147,6 +151,8 @@ pub(super) struct Seen<'a> {
     pub words: Vec<Rc<Words>>,
     /// Whether a mark says anything of other places.
     pub teaches: Vec<bool>,
+    /// Which of them are [`Used::may_be_somebody`].
+    pub may_be_somebody: Vec<bool>,
     /// The words that stand at no place.
     known: HashMap<&'a str, Rc<Words>>,
     /// Each name's full words here: the fullest, and each form of two words
@@ -208,13 +214,33 @@ impl<'a> Seen<'a> {
                 Rc::new(Words::named(&open.text[mark.range.clone()], category))
             })
             .collect();
-        let teaches = (open.marks.iter().zip(&words))
-            .map(|(mark, words)| {
-                mark.name().is_some()
-                    && !mark.by_hand()
-                    && (words.len() != 1 || text.half_of(&mark.range).is_none())
+        // No word of a firm or of somebody else's longer name is the other half:
+        // "Ms Lee Elm Row Ltd".
+        let by_place = ByPlace::of(open.marks.iter().map(|mark| &mark.range));
+        let others = |near: &Range<usize>, own: &Range<usize>| {
+            by_place.touched(near).into_iter().any(|at| {
+                let (name, range) = (open.marks[at].name(), &open.marks[at].range);
+                // One that stands between the two, in a comment, is neither.
+                let between = near.start < range.start && range.end < near.end;
+                *range != *own
+                    && !between
+                    && name.is_some_and(|n| words[at].len() > 1 || !names.is_person(n))
             })
-            .collect();
+        };
+        let half = |own: &Range<usize>, on_line: bool| {
+            let near = match on_line {
+                true => text.half_on_line(own),
+                false => text.half_of(own),
+            };
+            near.is_some_and(|near| !others(&near, own))
+        };
+        let (mut teaches, mut may_be_somebody) = (Vec::new(), Vec::new());
+        for (mark, words) in open.marks.iter().zip(&words) {
+            let says = mark.name().is_some() && !mark.by_hand();
+            let half_of_one = says && words.len() == 1 && half(&mark.range, false);
+            teaches.push(says && !half_of_one);
+            may_be_somebody.push(half_of_one && !half(&mark.range, true));
+        }
         let mut seen = Self {
             names,
             open,
@@ -226,6 +252,7 @@ impl<'a> Seen<'a> {
             text,
             words,
             teaches,
+            may_be_somebody,
             known: HashMap::new(),
             full: BTreeMap::new(),
             firms: OnceCell::new(),
@@ -286,6 +313,27 @@ impl<'a> Seen<'a> {
             })
         });
         self.once().chain(held)
+    }
+
+    /// Who is known by the lone `word` alone, as all know it or only perhaps.
+    fn lone_people(&self, word: &Words, wordings: &Wordings) -> impl Iterator<Item = Number> {
+        let known = self.full.iter();
+        (known.flat_map(|(number, all)| all.iter().map(|words| (*number, words))))
+            .filter(|(_, words)| words.len() == 1 && wordings.one(word, words))
+            .map(|(number, _)| number)
+            .filter(|number| self.is_open(*number))
+            .chain(self.perhaps(word, wordings))
+    }
+
+    /// Who may be known by the lone `word` alone ([`Used::may_be_somebody`]).
+    fn perhaps(&self, word: &Words, wordings: &Wordings) -> impl Iterator<Item = Number> {
+        let here = (self.named()).filter(|(at, ..)| self.may_be_somebody[*at]);
+        let there = self.there().filter(|one| one.may_be_somebody);
+        (here.map(|(_, number, words)| (number, words)))
+            .chain(there.map(|one| (one.number, &one.words)))
+            .filter(|(_, words)| words.len() == 1 && wordings.one(word, words))
+            .map(|(number, _)| number)
+            .filter(|number| self.is_open(*number))
     }
 
     fn full_names(&self) -> BTreeMap<Number, Vec<Rc<Words>>> {
@@ -1948,8 +1996,9 @@ impl Seen<'_> {
         full.retain(|one| one.is_none_or(may_be));
         if held.iter().any(|n| self.is_open(*n)) {
             // Whom it may be: a "Mr Whitlock" beside a "Mrs Whitlock", too.
-            let open = held.iter().filter(|n| self.is_open(**n));
-            full.extend(open.map(|n| Some(self.names.root(*n))));
+            let open = self.perhaps(words, wordings).filter(|n| may_be(*n));
+            let held_open = held.iter().copied().filter(|n| self.is_open(*n));
+            full.extend((held_open.chain(open)).map(|n| Some(self.names.root(n))));
             let shares = |n: &Number| self.is_open(*n) && !self.is_other(*n, &full);
             let any = held.iter().any(shares);
             // A firm of this name says nothing of the people.
@@ -2042,13 +2091,10 @@ impl Seen<'_> {
         theirs: Option<bool>,
         wordings: &Wordings,
     ) -> bool {
-        (self.full.iter())
-            .filter(|(n, words)| words.iter().any(|w| wordings.one(word, w)) && self.is_open(**n))
-            .any(|(n, _)| {
-                let its = self.woman(*n);
-                (woman.is_none() || !two(its, woman))
-                    && (two(its, theirs) || self.is_other(*n, all))
-            })
+        self.lone_people(word, wordings).any(|n| {
+            let its = self.woman(n);
+            (woman.is_none() || !two(its, woman)) && (two(its, theirs) || self.is_other(n, all))
+        })
     }
 
     /// Whether `number` is a person of whom the Project knows a lone word only.
@@ -2156,10 +2202,8 @@ impl Seen<'_> {
         if all.len() > 1 {
             return true;
         }
-        let known = |all: &[Rc<Words>]| all.iter().any(|w| wordings.one(lone, w));
-        let open = (self.full.iter())
-            .filter(|(n, all)| lone.len() == 1 && known(all) && self.is_open(**n));
-        let open: Vec<Number> = open.map(|(n, _)| self.names.root(*n)).collect();
+        let open = (self.lone_people(lone, wordings)).filter(|_| lone.len() == 1);
+        let open: Vec<Number> = open.map(|n| self.names.root(n)).collect();
         all.extend(open.iter().map(|n| Some(*n)));
         open.iter().any(|n| self.is_other(*n, &all))
     }

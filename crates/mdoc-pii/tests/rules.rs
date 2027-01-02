@@ -68,7 +68,7 @@ fn every_fixed_case_holds() {
         .into_iter()
         .unzip();
     let (cases, bad) = (counts.iter().sum::<usize>(), bad.concat());
-    assert_eq!(cases, 149 + 722);
+    assert_eq!(cases, 149 + 730);
     assert!(
         bad.is_empty(),
         "{} of {cases} fail:\n{}",
@@ -610,6 +610,27 @@ fn a_missing_question_is_a_broken_rule() {
 
 fn split(steps: &str) -> Vec<String> {
     steps.split(" / ").map(str::to_owned).collect()
+}
+
+/// Two that were one while a full stop parted them from the next line, and whom
+/// a lone name over a line end alone would make one.
+#[test]
+fn one_number_over_a_line_end_is_a_broken_rule() {
+    let steps = |a: &str, b: &str| {
+        split(&format!(
+            "A@1: doc We met Ann.\\n{a} today. / B@1: doc We met Ann.\\n{b} today. \
+             / A: detect Ann / A: all / B: detect Ann / B: all \
+             / A: over .\\n|\\n / B: over .\\n|\\n"
+        ))
+    };
+    let said = search::joined_lines(&steps("Lee", "Hart"));
+    assert!(said.is_err_and(|why| why.contains("over a line end")));
+    // Before the same word they may be one.
+    assert_eq!(search::joined_lines(&steps("Lee", "Lee")), Ok(()));
+    // And a third letter may say who they are.
+    let mut more = steps("Lee", "Hart");
+    more.splice(0..0, split("C@1: doc Ann paid. / C: detect Ann / C: all"));
+    assert_eq!(search::joined_lines(&more), Ok(()));
 }
 
 /// Offsets are of the text that the caller has, also where an alias in it is
