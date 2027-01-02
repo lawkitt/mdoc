@@ -43,6 +43,9 @@ pub(crate) struct Reading<'s> {
     /// Of the source: what stands beside the words and is read on its own
     /// (a link's target, a tag, a comment, a footnote label).
     asides: Vec<Range<usize>>,
+    /// Of the source: where a reader sees a line end between two words of the
+    /// flow, in order.
+    line_ends: Vec<Range<usize>>,
     /// The source's grammar, read once a find asks for it.
     protected: OnceCell<Vec<Range<usize>>>,
     /// Of the source: where its aliases stand.
@@ -84,6 +87,9 @@ impl<'s> Reading<'s> {
             .chain(places)
             .collect();
         asides.sort_by_key(|r| (r.start, std::cmp::Reverse(r.end)));
+        let line_ends = (scan.line_ends.iter())
+            .map(|r| plain.source_range(r.clone()))
+            .collect();
         let flow = (!scan.edits.is_empty())
             .then(|| View::apply(&plain.text, Vec::new(), scan.edits))
             .filter(|flow| flow.text != plain.text);
@@ -95,6 +101,7 @@ impl<'s> Reading<'s> {
             addresses: OnceCell::new(),
             passed,
             asides,
+            line_ends,
             protected: OnceCell::new(),
             aliases: Aliases::default(),
             structure,
@@ -235,6 +242,17 @@ impl<'s> Reading<'s> {
             .collect();
         found.dedup();
         found
+    }
+
+    /// Whether a reader sees a line end between the words `one` and `other` of
+    /// the same text of `source`. One in a comment between them parts nothing.
+    pub(crate) fn ends_line(&self, source: &str, one: &Range<usize>, other: &Range<usize>) -> bool {
+        let between = one.end.min(other.end)..one.start.max(other.start);
+        if self.is_aside(one) {
+            return (source.get(between)).is_some_and(|gap| gap.contains(['\n', '\r']));
+        }
+        let next = (self.line_ends).partition_point(|end| end.end <= between.start);
+        (self.line_ends.get(next)).is_some_and(|end| end.start < between.end)
     }
 
     /// Whether `range` of the source stands beside the words: in a link's
@@ -437,6 +455,8 @@ struct Scan {
     edits: Vec<(Range<usize>, String)>,
     passed: Vec<Range<usize>>,
     asides: Vec<Range<usize>>,
+    /// Where a reader sees a line end.
+    line_ends: Vec<Range<usize>>,
 }
 
 impl Scan {
@@ -465,6 +485,7 @@ impl Scan {
                 continue;
             }
             if let Some(tag) = breaks.next_if(|tag| tag.start == at) {
+                scan.line_ends.push(tag.clone());
                 scan.space(tag.clone(), &mut spaced);
                 at = tag.end;
                 continue;
@@ -487,10 +508,12 @@ impl Scan {
                             at = fold.end;
                         }
                         Some(fold) => {
+                            scan.line_ends.push(fold.clone());
                             scan.space(fold.clone(), &mut spaced);
                             at = fold.end;
                         }
                         None => {
+                            scan.line_ends.push(at..at + 1);
                             spaced = false;
                             at += 1;
                         }
@@ -536,6 +559,7 @@ impl Scan {
                     }
                     Some((end, Tag::Break)) => {
                         scan.asides.push(at..end);
+                        scan.line_ends.push(at..end);
                         scan.space(at..end, &mut spaced);
                         at = end;
                     }

@@ -2035,12 +2035,7 @@ impl<'s> Text<'s> {
             .find(|(part, _)| *part == one.part)?
             .1;
         let near = |w: &&Placed| {
-            let both = w.at.start.min(one.at.start)..w.at.end.max(one.at.end);
-            let ends = || {
-                self.source[both.clone()].contains('\n')
-                    || !crate::syntax::line_breaks_in(self.source, &both).is_empty()
-            };
-            w.part == one.part && !(on_line && ends())
+            w.part == one.part && !(on_line && self.reading.ends_line(self.source, &one.at, &w.at))
         };
         let named = |k: usize| {
             let placed = self.words.get(k).filter(near)?;

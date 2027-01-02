@@ -472,6 +472,11 @@ pub struct Used {
     /// They say something of other documents: no choice by hand, and no lone
     /// word that may be half of a longer name.
     pub teaches: bool,
+    /// A lone word above another capitalized one, or below it: whether the two
+    /// are one name is open. It may be somebody of its own, whom the same word
+    /// elsewhere may mean, but it says of nobody that they are the same.
+    #[serde(default)]
+    pub may_be_somebody: bool,
     /// Whether the titles before the name here are a woman's; none without
     /// one, or with both kinds. Keeps mdoc from asking whether a Mr and a Mrs
     /// are one, and says that a later "Whitlock" may be either. Nothing shows

@@ -135,6 +135,8 @@ const FRAMES: [&str; 21] = [
     "On 30 January {} told {}. January was cold. {} left.",
     "Bitte teilen Sie {} einen Termin mit. Haben Sie {} gesehen? Le 4 juin {} kam.",
 ];
+/// Names that are nothing but names.
+const PLAIN: [&str; 6] = ["Lee", "Hart", "Stone", "Ann", "Bob", "Maya"];
 const VERBS: [&str; 48] = [
     "all",
     "all",
@@ -275,6 +277,28 @@ fn chain(world: &mut World, dice: &mut Dice) -> Vec<String> {
         });
         steps.push(format!("A: {find} {more}"));
         steps.push("A: all".to_owned());
+        return steps;
+    }
+    // A lone name at a line end in two letters, perhaps with the other half of
+    // it in the line beside it.
+    if letters.len() > 1 && dice.below(16) == 0 {
+        // Nobody is called "Hart Hart".
+        let lone = *dice.of(&["Lee", "Hart", "Ann"]);
+        let halves = PLAIN.iter().filter(|name| **name != lone);
+        let halves: Vec<&str> = halves.copied().collect();
+        let mut steps = Vec::new();
+        for (letter, project) in [("A", 1), ("B", dice.below(3))] {
+            let half = *dice.of(&halves);
+            let lines = match dice.below(3) {
+                0 => format!("{half}\\n{lone}"),
+                _ => format!("{lone}\\n{half}"),
+            };
+            steps.push(format!("{letter}: move {project}"));
+            steps.push(format!("{letter}: type We met {lines} today."));
+            steps.push(format!("{letter}: {} {lone}", dice.of(&["mark", "detect"])));
+            steps.push(format!("{letter}: all"));
+        }
+        steps.push("B: move 1".to_owned());
         return steps;
     }
     // A double name of somebody known, with a line end after its hyphen.
@@ -2416,6 +2440,9 @@ impl Judge {
         if verb == "move" {
             joins_by_full_name(world, &before, letter)?;
             apart_stays_apart(world, &before, letter)?;
+        }
+        if matches!(verb, "move" | "all" | "replace" | "replace-one") {
+            joins_over_no_line_end(world, &before, letter)?;
         }
         undone(world, &before, letter, verb)?;
         // Also a find in the middle of one: "scan n".
@@ -5578,6 +5605,88 @@ fn apart_stays_apart(world: &World, before: &World, letter: &str) -> Result<(), 
     Ok(())
 }
 
+/// The name in the line after the real words `at` of `text`, or in the one
+/// before, when nothing else stands between: whether the two are one name is
+/// open. And whether it is after them.
+fn over_a_line(text: &str, at: &Range<usize>) -> Option<(bool, &'static str)> {
+    let after = text[at.end..].strip_prefix('\n').unwrap_or_default();
+    let before = text[..at.start].strip_suffix('\n').unwrap_or_default();
+    let letter = |c: Option<char>| c.is_some_and(|c| c.is_alphanumeric() || "-'’".contains(c));
+    let first = |name: &str| {
+        let rest = after.strip_prefix(name);
+        rest.is_some_and(|rest| !letter(rest.chars().next()))
+    };
+    let last = |name: &str| {
+        let rest = before.strip_suffix(name);
+        rest.is_some_and(|rest| !letter(rest.chars().next_back()))
+    };
+    let one = |is: &dyn Fn(&str) -> bool| PLAIN.into_iter().find(|name| is(name));
+    match (one(&first), one(&last)) {
+        (Some(name), None) => Some((true, name)),
+        (None, Some(name)) => Some((false, name)),
+        _ => None,
+    }
+}
+
+/// A place at a line end: its letter, its id, its words, and [`over_a_line`].
+type OverALine = (String, u32, String, (bool, &'static str));
+
+/// "Ann" above "Lee" in one letter and "Ann" above "Hart" in another one may be
+/// two people: no step but the user's own answer makes them one, when nothing
+/// else says who they are.
+fn joins_over_no_line_end(world: &World, before: &World, letter: &str) -> Result<(), String> {
+    let owner = world.owner(letter);
+    let Some(names) = world.names.get(&owner) else {
+        return Ok(());
+    };
+    // Those of one person, by letter, when each stands so and says one word.
+    let all_of = |root: Number| -> Option<Vec<OverALine>> {
+        let mut all = Vec::new();
+        for id in world.letters_of(&owner) {
+            let d = &world.letters[&id].d;
+            if (d.state.once.iter()).any(|once| names.root(once.number) == root) {
+                return None;
+            }
+            let text = d.real_text();
+            for p in (d.state.places.iter()).filter(|p| names.root(p.number) == root) {
+                let words = p.words.clone().filter(|_| !p.by_hand && !p.corrected)?;
+                let real = d.state.real(p.range.start.into())..d.state.real(p.range.end.into());
+                let beside = over_a_line(&text, &real)?;
+                all.push((id.clone(), p.id, words, beside));
+            }
+        }
+        Some(all)
+    };
+    // Who a place was before the step, and of which Project.
+    let was = |id: &str, place: u32| {
+        let old = before.owner(id);
+        let places = before.letters.get(id)?.d.state.places.iter();
+        let number = places.clone().find(|p| p.id == place)?.number;
+        Some((before.names.get(&old)?.root(number), old))
+    };
+    for (root, _) in names.iter().filter(|(n, _)| names.root(*n) == *n) {
+        let group = names.group(root);
+        if (group.iter().filter_map(|n| names.get(*n))).any(|name| name.known().next().is_some()) {
+            continue;
+        }
+        let all = all_of(root).unwrap_or_default();
+        for (id, place, words, beside) in all.iter().filter(|one| one.0 == letter) {
+            let other = all.iter().find(|(other, at, said, near)| {
+                let one = was(id, *place).is_some_and(|was_he| was(other, *at) == Some(was_he));
+                other != id && said == words && near.0 == beside.0 && near.1 != beside.1 && !one
+            });
+            if let Some((other, .., near)) = other {
+                return Err(format!(
+                    "{words:?} of {letter} beside {:?} and of {other} beside {:?} are one over a \
+                     line end",
+                    beside.1, near.1
+                ));
+            }
+        }
+    }
+    Ok(())
+}
+
 /// One Undo brings back what the last step changed in the letter.
 fn undone(world: &World, before: &World, letter: &str, verb: &str) -> Result<(), String> {
     let (was, now) = (&before.letters[letter].d, &world.letters[letter].d);
@@ -5636,6 +5745,20 @@ pub fn play(steps: &[String]) -> Result<(), (usize, String)> {
             .map_err(|why| (at, why))?;
     }
     Ok(())
+}
+
+/// What the check of lone names over a line end says once all `steps` are
+/// played, of letter B, as if one step had come from the letters as written.
+pub fn joined_lines(steps: &[String]) -> Result<(), String> {
+    let mut world = World::default();
+    let mut before = world.clone();
+    for step in steps {
+        world.step(step).map_err(|e| format!("{e:?}"))?;
+        if step.contains(": doc ") {
+            before = world.clone();
+        }
+    }
+    joins_over_no_line_end(&world, &before, "B")
 }
 
 /// What the checks say of a letter whose last step they were not told of: the

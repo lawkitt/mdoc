@@ -750,6 +750,7 @@ impl Project<'_> {
                     What::Left { .. } => continue,
                 };
                 let (by_hand, teaches) = (mark.by_hand(), seen.teaches[at]);
+                let may_be_somebody = seen.may_be_somebody[at];
                 titles
                     .entry(number)
                     .or_default()
@@ -759,6 +760,7 @@ impl Project<'_> {
                     words,
                     by_hand,
                     teaches,
+                    may_be_somebody,
                     woman: None,
                     ids: Vec::new(),
                 };
@@ -785,6 +787,7 @@ impl Project<'_> {
             words: Some(once.words.clone()),
             by_hand: once.by_hand,
             teaches: !once.by_hand,
+            may_be_somebody: false,
             woman: None,
             ids: Vec::new(),
         }));

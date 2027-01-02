@@ -1,5 +1,5 @@
 The fixed cases of the names rebuild (#2170): 149 of the test model's 168, and
-726 on real words. `##` starts a case with an empty Vault, `--` goes on in the
+728 on real words. `##` starts a case with an empty Vault, `--` goes on in the
 one before. Steps stand in lines, or on one line with " / " between them;
 `world.rs` says what each does. `A@2` is a letter of Project 2,
 `A@0` an Unfiled one, `A` one of Project 1. `=` is what leaves, checked and recorded; `stands` the stored text.
@@ -2404,3 +2404,10 @@ A@3: doc Ms Lee\nElm Row Ltd / B@3: doc Mr Ann Lee left. Lee paid. / A: detect M
 A@4: doc Ms Lee<br>Yesterday it rained. / B@4: doc Mr Ann Lee left. Lee paid. / A: detect Ms Lee / A: all / B: detect Ann Lee / B: all / B: stands Mr PERSON_11 left. PERSON_12 paid.
 ## but one on its own line is, below another
 A@1: doc Managing Director\nAnn Lee sat. / B@1: doc Mr Ann Hart left. Ann paid. / A: mark Ann / A: all / B: detect Ann Hart / B: all / B: stands Mr PERSON_2 left. PERSON_2 paid.
+## nor does such a word join two letters: whether the next line is its other half is open
+A@1: doc We met Ann\nLee today. / B@0: doc We met Ann\nHart today. / A: detect Ann / A: all / B: detect Ann / B: all / B: move 1 / B: stands We met PERSON_2\nHart today.
+A@2: doc We met Ann\nLee today. / B@0: doc We met Bob\nLee today. / A: detect Lee / A: all / B: detect Lee / B: all / B: move 2 / B: stands We met Bob\nPERSON_4 today.
+A@3: doc Dear Ann\nPlease call. / B@0: doc Dear Ann\nThank you. / A: detect Ann / A: all / B: detect Ann / B: all / B: move 3 / B: stands Dear PERSON_6\nThank you.
+## a line ends where the reader sees it: at any <br>, but not in a comment
+A@1: doc Ms Lee<br class="sig" />Boston is far. / B@1: doc Mr Ann Lee left. Lee paid. / A: detect Ms Lee / A: all / B: detect Ann Lee / B: all / B: stands Mr PERSON_2 left. PERSON_3 paid.
+A@2: doc Ms Lee <!-- <br> -->Boston sat. / B@2: doc Mr Ann Lee left. Lee paid. / A: detect Ms Lee / A: all / B: detect Ann Lee / B: all / B: stands Mr PERSON_5 left. PERSON_5 paid.
