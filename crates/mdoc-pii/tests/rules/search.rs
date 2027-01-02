@@ -1594,11 +1594,14 @@ fn one_of(a: &str, b: &str, apart: bool) -> bool {
     };
     let (a, b) = (split(a), split(b));
     let (short, full) = if a.len() <= b.len() { (a, b) } else { (b, a) };
-    short.iter().all(|w| {
-        let initial = |a: &str, b: &str| a.chars().count() == 1 && b.starts_with(a);
-        full.iter()
-            .any(|f| f == w || initial(w, f) || initial(f, w))
-    })
+    let within = |one: &[String], other: &[String]| {
+        one.iter().all(|w| {
+            let initial = |a: &str, b: &str| a.chars().count() == 1 && b.starts_with(a);
+            (other.iter()).any(|f| f == w || initial(w, f) || initial(f, w))
+        })
+    };
+    // The "т" of "Harт" isn't both words of "Тамара Толстая".
+    within(&short, &full) && (short.len() < full.len() || within(&full, &short))
 }
 
 /// Whether `long` is the full name or address `name` with something typed
@@ -1646,7 +1649,12 @@ fn says_more_of(full: &str, words: &str, person: bool, sure: bool) -> bool {
     if sure && opens {
         return false;
     }
-    let read = |text: &str| if sure { letters(text) } else { stems(text) };
+    // The hyphen of a "Barrow-" that a line end cuts off is no letter of it.
+    let read = |text: &str| -> Vec<String> {
+        let all = if sure { letters(text) } else { stems(text) };
+        let all = all.iter().map(|w| w.trim_end_matches('-').to_owned());
+        all.filter(|w| !w.is_empty()).collect()
+    };
     let (mut left, words) = (read(full), read(words));
     let long = |all: &[String]| all.iter().filter(|w| w.chars().count() > 1).count();
     let enough =
@@ -2115,6 +2123,18 @@ impl Known {
         }
         let nothing = BTreeSet::new();
         let none = self.none.get(&d.id).unwrap_or(&nothing);
+        // An answer about these very words here holds in this Project, also for
+        // the "Петров" of "Петров-Водкин", whoever is added to its list later.
+        let here = |said_in: &Option<String>| match (said_in, owner) {
+            (Some(there), Owner::Project(id)) => id.to_string() == *there,
+            (said_in, _) => said_in.is_some(),
+        };
+        let is_said = |one: &String| stems(one) == stems(&text[own.clone()]);
+        if none.iter().any(is_said)
+            && (left.iter()).any(|(said, said_in)| *said == own && here(said_in))
+        {
+            return true;
+        }
         // `others`: in another letter; or else by the name of `whose`.
         let known = |words: &str, others: bool| {
             let said = stems(&unmixed(words));
@@ -2668,6 +2688,7 @@ impl Judge {
         goes_to_its_own(world, &before, letter, act)?;
         knows_its_rests(world)?;
         leaves_just_that(world, &before, letter, act)?;
+        replaces_just_that(world, &before, letter, act)?;
         asks_each_line(world, &before, letter, act)?;
         lives_as_long(&before, world, letter, act)?;
         says_no_more(&before, world, letter, act)?;
@@ -2831,6 +2852,48 @@ impl Judge {
         Ok(())
     }
 
+    /// The names that stand in the `letters` of `owner` or in its list, and with
+    /// them every name known there: where, its words, whose, and if a firm's.
+    #[allow(clippy::type_complexity)]
+    fn said_names<'a>(
+        &'a self,
+        world: &'a World,
+        owner: &Owner,
+        names: &'a Names,
+        letters: &'a [String],
+    ) -> (
+        Vec<(&'a str, Number, &'a str)>,
+        Vec<(&'a str, &'a str, Number, bool)>,
+    ) {
+        let mut said: Vec<(&str, Number, &str)> = Vec::new();
+        for id in letters {
+            let places = world.letters[id].d.state.places.iter();
+            said.extend(places.filter_map(|p| Some((&id[..], p.number, p.words.as_deref()?))));
+        }
+        let added = self.known.added.iter().filter(|(at, ..)| at == owner);
+        said.extend(added.map(|(_, n, words)| ("Add name", *n, &words[..])));
+        // And what was typed over.
+        let once = letters.iter().flat_map(|id| {
+            let once = world.letters[id].d.state.once.iter();
+            once.map(move |once| (&id[..], &once.words[..], once.number))
+        });
+        // And what a name still holds of a letter that went away.
+        let held = (names.iter())
+            .flat_map(|(n, name)| name.known().map(move |h| ("held", &h.words[..], n)));
+        // A firm's lone word is nobody's name.
+        let firm = |number: Number| {
+            let name = names.get(names.root(number));
+            name.is_some_and(|name| name.category == Category::Organization)
+        };
+        let full = (said.iter())
+            .map(|(id, n, words)| (*id, *words, *n))
+            .chain(once)
+            .chain(held)
+            .map(|(id, words, n)| (id, words, names.root(n), firm(n)))
+            .collect();
+        (said, full)
+    }
+
     /// What may leave holds no known name, and what may not says why.
     fn leaves(&mut self, world: &mut World, letter: &str) -> Result<(), String> {
         let owner = world.owner(letter);
@@ -2967,32 +3030,7 @@ impl Judge {
             return Err(format!("the copy says {:?}", sent.label));
         }
         let d = &world.letters[letter].d;
-        let mut said: Vec<(&str, Number, &str)> = Vec::new();
-        for id in &letters {
-            let places = world.letters[id].d.state.places.iter();
-            said.extend(places.filter_map(|p| Some((&id[..], p.number, p.words.as_deref()?))));
-        }
-        let added = self.known.added.iter().filter(|(at, ..)| *at == owner);
-        said.extend(added.map(|(_, n, words)| ("Add name", *n, &words[..])));
-        // And what was typed over.
-        let once = letters.iter().flat_map(|id| {
-            let once = world.letters[id].d.state.once.iter();
-            once.map(move |once| (&id[..], &once.words[..], once.number))
-        });
-        // And what a name still holds of a letter that went away.
-        let held = (names.iter())
-            .flat_map(|(n, name)| name.known().map(move |h| ("held", &h.words[..], n)));
-        // A firm's lone word is nobody's name.
-        let firm = |number: Number| {
-            let name = names.get(names.root(number));
-            name.is_some_and(|name| name.category == Category::Organization)
-        };
-        let full: Vec<(&str, &str, Number, bool)> = (said.iter())
-            .map(|(id, n, words)| (*id, *words, *n))
-            .chain(once)
-            .chain(held)
-            .map(|(id, words, n)| (id, words, names.root(n), firm(n)))
-            .collect();
+        let (said, full) = self.said_names(world, &owner, &names, &letters);
         for (id, number, words) in said {
             // A person's full name, and each longer word of it alone.
             let known = (words.contains([' ', '@']).then_some(number)).and_then(|number| {
@@ -4006,7 +4044,11 @@ fn leaves_just_that(
     // These very words were left before: a name known elsewhere raised them again.
     let left_before = |at: &Range<usize>| {
         let mut left = d.state.left.iter().filter(|left| left.said_in.is_some());
-        left.any(|left| (real(d, left.range.start)..real(d, left.range.end)) == *at)
+        // "Hart's" has the answer that "Hart" has there.
+        left.any(|left| {
+            let (start, end) = (real(d, left.range.start), real(d, left.range.end));
+            start == at.start && (end == at.end || end < at.end && &text[end..at.end] == "'s")
+        })
     };
     let left_words = d.state.left.iter().filter(|left| left.said_in.is_some());
     let left_words: Vec<_> = left_words
@@ -4038,8 +4080,18 @@ fn leaves_just_that(
         // One answer is for a firm with and without its legal form, and what
         // nobody sees or reads at a word's edge is no part of it.
         let bare = |m: &Mention| on_one_line(m.words.trim_matches(|c: char| !c.is_alphanumeric()));
-        let as_all =
-            !verb.ends_with("one") && (same_firm(&o.words, &m.words) || bare(o) == bare(&m));
+        // The same words in another order are the same, with one that a mark
+        // glues to them.
+        let every = |m: &Mention| {
+            let mut words: Vec<_> = (m.words.split(|c: char| !c.is_alphanumeric()))
+                .filter(|word| !word.is_empty())
+                .map(str::to_lowercase)
+                .collect();
+            words.sort();
+            words
+        };
+        let same = || bare(o) == bare(&m) || every(o) == every(&m);
+        let as_all = !verb.ends_with("one") && (same_firm(&o.words, &m.words) || same());
         if gone && !as_all && !waits(o) && (is_name() || known(world)) {
             return Err(format!("{:?} is left with {:?}", o.words, m.words));
         }
@@ -4103,6 +4155,28 @@ fn leaves_just_that(
                 "{:?} in {:?} is left with it",
                 &text[find], m.words
             ));
+        }
+    }
+    Ok(())
+}
+
+/// Whoever else was asked about in the letter still is after a Replace.
+fn replaces_just_that(
+    world: &mut World,
+    before: &World,
+    letter: &str,
+    act: &str,
+) -> Result<(), String> {
+    let verb = act.split(' ').next().unwrap_or(act);
+    if !matches!(verb, "all" | "replace" | "replace-one" | "give") {
+        return Ok(());
+    }
+    let was = before.clone().mentions(letter);
+    let now = world.mentions(letter);
+    let meet = |a: &Range<usize>, b: &Range<usize>| a.start < b.end && b.start < a.end;
+    for o in was.iter().filter(|o| matches!(o.is, Is::Asked(_))) {
+        if !(now.iter()).any(|n| !matches!(n.is, Is::Left(_)) && meet(&n.real, &o.real)) {
+            return Err(format!("{:?} is gone after a Replace", o.words));
         }
     }
     Ok(())
@@ -4663,19 +4737,30 @@ fn still_asked(world: &mut World, before: &World, letter: &str, act: &str) -> Re
             // The answer counts, also after another scan; that for a firm with its
             // legal form is for the firm without it, too, but for no person.
             let answered = |at: &Range<usize>| {
-                let mut left = d.state.left.iter().filter(|left| left.said_in.is_some());
-                // Also where the user said something of a part of it since.
-                let mut wide = d.state.wide.iter().filter(|wide| wide.said_in.is_some());
-                if wide.any(|wide| {
-                    (d.state.real(wide.range.start)..d.state.real(wide.range.end)) == *at
-                }) {
-                    return true;
-                }
-                left.any(|left| {
+                let left = d.state.left.iter().filter(|left| left.said_in.is_some());
+                let left = left.map(|left| {
                     let own = real(d, left.range.start)..real(d, left.range.end);
-                    let inside = own.start <= at.start && at.end <= own.end;
+                    (own, left.how)
+                });
+                // Also where the user said something of a part of it since.
+                let wide = d.state.wide.iter().filter(|wide| wide.said_in.is_some());
+                let wide = wide.map(|wide| {
+                    let own = d.state.real(wide.range.start)..d.state.real(wide.range.end);
+                    (own, wide.how)
+                });
+                // An answer about "Ann Lee" says nothing of the "Mr" before her.
+                let own_words = tokens(&text[at.clone()]).into_iter().find(|word| {
+                    let word = text[at.clone()][word.clone()].to_lowercase();
+                    !TITLES.contains(&word.as_str())
+                });
+                let start = own_words.map_or(at.start, |word| at.start + word.start);
+                left.chain(wide).any(|(own, how)| {
+                    if own == *at {
+                        return true;
+                    }
+                    let inside = own.start <= start && at.end <= own.end;
                     let (own, found) = (stems(&text[own]), stems(&text[at.clone()]));
-                    let (Left::Keep(kind) | Left::NotAName(kind)) = left.how;
+                    let (Left::Keep(kind) | Left::NotAName(kind)) = how;
                     let one_firm = kind == Category::Organization
                         && kind_of(words) == Category::Organization
                         && own.len() == found.len() + 1
@@ -6116,7 +6201,17 @@ pub fn unasked(steps: &[String]) -> Result<(), String> {
     finds_whole_names(&mut world, &before, letter, act)?;
     asks_what_reaches_out(&mut world, &before, letter, act)?;
     still_asked(&mut world, &before, letter, act)?;
-    leaves_just_that(&mut world, &before, letter, act)
+    leaves_just_that(&mut world, &before, letter, act)?;
+    replaces_just_that(&mut world, &before, letter, act)
+}
+
+/// What a scan found in the last letter and the last step's Undo would lose, if
+/// it forgot all that waits.
+pub fn lost(steps: &[String]) -> Option<String> {
+    let (mut world, _, letter) = played(steps);
+    let held = world.letters.get_mut(&letter).expect("a letter");
+    held.d.state.finds.clear();
+    world.bare(&letter)
 }
 
 /// What the checks say of the last step, a mark, if what was left before it is
@@ -6225,16 +6320,19 @@ pub fn unsame(steps: &[String]) -> Result<(), String> {
     judge.answers(&mut world)
 }
 
+/// Whether the checks take `full`, put under a person by hand, for more of the
+/// found `words`.
+pub fn says_more(full: &str, words: &str) -> bool {
+    says_more_of(full, words, true, true)
+}
+
 /// Whether the checks let the last letter keep its `words`, which are `number`'s.
 pub fn may_stay(steps: &[String], words: &str, number: Number) -> bool {
     let (world, judge, letter) = played(steps);
     let (owner, d) = (world.owner(&letter), &world.letters[&letter].d);
     let letters = world.letters_of(&owner);
-    let places = letters.iter().flat_map(|id| {
-        let places = world.letters[id].d.state.places.iter();
-        places.filter_map(move |p| Some((&id[..], p.words.as_deref()?, p.number, false)))
-    });
-    let full: Vec<_> = places.collect();
+    let names = world.names.get(&owner).cloned().unwrap_or_default();
+    let (_, full) = judge.said_names(&world, &owner, &names, &letters);
     let at = d.state.text.find(words).expect("it has them");
     (judge.known).none_there(d, &owner, &(at..at + words.len()), &full, number)
 }

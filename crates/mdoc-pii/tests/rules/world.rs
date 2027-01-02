@@ -993,6 +993,15 @@ impl World {
         if let Some(held) = self.letters.get_mut(letter).filter(|_| decides) {
             held.d.step();
         }
+        // What nobody asks about now isn't lost if the step is undone.
+        let edits = ["over", "after", "type", "down", "double", "instead"];
+        while let Some(words) = Some(())
+            .filter(|()| edits.contains(&verb))
+            .and_then(|()| self.bare(letter))
+        {
+            let held = self.letters.get_mut(letter).expect("it is there");
+            held.found.retain(|w| *w != words);
+        }
         let done = self.act(letter, verb, rest, one, other);
         if let ("scan" | "detect", Some(held)) = (verb, self.letters.get_mut(letter)) {
             held.read = held.d.real_text();
