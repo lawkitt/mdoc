@@ -192,28 +192,38 @@ impl Project<'_> {
         open.finds.retain(|find| !halves.contains(&find.range));
     }
 
-    /// What is asked about waits, whatever is decided elsewhere. A name that
-    /// waits makes its words known, and what is asked about by them waits too.
-    pub(super) fn note_asked(&self, id: &str, open: &mut Open) {
+    /// What is asked about waits, whatever is decided elsewhere. Returns what
+    /// did not wait before.
+    pub(super) fn note_asked(&self, id: &str, open: &mut Open) -> Vec<Range<usize>> {
         open.leave_aliases();
-        let mut noted: HashSet<(usize, usize)> = HashSet::new();
-        loop {
-            let asked: Vec<Span> = {
-                let seen = self.seen(id, open);
-                let asked = seen.asked().into_iter().map(|(find, _)| find);
-                let waits = |find: &Span| !seen.ordinary(find) && !seen.only_s(&find.range);
-                asked.filter(waits).collect()
-            };
-            // Each place is new once, so this ends.
-            let mut new = false;
-            for find in asked {
-                let there = open.finds.iter().any(|f| f.range == find.range);
-                new |= noted.insert((find.range.start, find.range.end)) && !there;
-                open.finds.retain(|f| f.range != find.range);
-                open.finds.push(find);
+        let asked: Vec<Span> = {
+            let seen = self.seen(id, open);
+            let asked = seen.asked().into_iter().map(|(find, _)| find);
+            let noted = |find: &Span| !seen.ordinary(find) && !seen.only_s(&find.range);
+            asked.filter(noted).collect()
+        };
+        let mut new = Vec::new();
+        for find in asked {
+            let waited = open.finds.len();
+            open.finds.retain(|f| f.range != find.range);
+            if open.finds.len() == waited {
+                new.push(find.range.clone());
             }
-            decided(open);
-            if !new {
+            open.finds.push(find);
+        }
+        decided(open);
+        new
+    }
+
+    /// Right before an answer: a name that waits makes its words known, and
+    /// what is asked about by them would go with it. Only then, as what waits
+    /// stands in the way of what is typed or found there later.
+    fn note_all_asked(&self, id: &str, open: &mut Open) {
+        let mut noted = HashSet::new();
+        loop {
+            let new = self.note_asked(id, open).into_iter();
+            // Each place is new once, so this ends.
+            if new.filter(|at| noted.insert((at.start, at.end))).count() == 0 {
                 return;
             }
         }
@@ -296,6 +306,7 @@ impl Project<'_> {
     /// as it is. One that no alias can replace stays.
     pub fn accept(&mut self, d: &mut Document, proposals: &[Proposal]) -> Result<(), Refused> {
         self.commit(d, |project, d, open| {
+            project.note_all_asked(&d.id, open);
             let mut made: HashMap<&str, Number> = HashMap::new();
             let places: Vec<Range<usize>> = (proposals.iter())
                 .map(|p| real(&d.state, p.at.start)..real(&d.state, p.at.end))
@@ -340,6 +351,7 @@ impl Project<'_> {
     ) -> Result<(), Refused> {
         self.names.get(number).ok_or(Refused::Missing)?;
         self.commit(d, |project, d, open| {
+            project.note_all_asked(&d.id, open);
             let ranges = (ranges.iter())
                 .map(|range| d.state.whole(range.clone()))
                 .map(|range| real(&d.state, range.start.into())..real(&d.state, range.end.into()));
@@ -391,6 +403,7 @@ impl Project<'_> {
             .map(|mark| mark.range.clone())
             .collect();
         self.commit(d, |project, d, open| {
+            project.note_all_asked(&d.id, open);
             for at in &ranges {
                 let mut left = open.marks.iter().filter(|mark| mark.is_left());
                 let inside = left
@@ -510,6 +523,7 @@ impl Project<'_> {
             return Err(Refused::Missing);
         }
         self.commit(d, |project, d, open| {
+            project.note_all_asked(&d.id, open);
             let at = open.marks.iter().position(is_it).ok_or(Refused::Missing)?;
             let mark = open.marks.remove(at);
             let What::Name {
@@ -571,6 +585,7 @@ impl Project<'_> {
         if Words::of(&open.text[range.clone()]).is_empty() || !overlap(&was, &range) {
             return Err(Refused::Missing);
         }
+        self.note_all_asked(&d.id, &mut open);
         correct_find(
             &mut open,
             &Span::new(was, proposal.category),

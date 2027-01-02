@@ -1,5 +1,5 @@
 The fixed cases of the names rebuild (#2170): 149 of the test model's 168, and
-774 on real words. `##` starts a case with an empty Vault, `--` goes on in the
+776 on real words. `##` starts a case with an empty Vault, `--` goes on in the
 one before. Steps stand in lines, or on one line with " / " between them;
 `world.rs` says what each does. `A@2` is a letter of Project 2,
 `A@0` an Unfiled one, `A` one of Project 1. `=` is what leaves, checked and recorded; `stands` the stored text.
@@ -2539,3 +2539,8 @@ B@1: doc Bitte teilen Sie Ann Smith-Jones einen Termin mit. Haben Sie Lee gesehe
 A: replace-one Ann#0 / A: not Lee‎and Александру / A: asks ANN LEE|Lee_‎and / A: refused / A: all
 A: stands Paid by Lee‎and Александру Петрову. Miss PERSON_2 too. _PERSON_1 PERSON_3. / A: keep Lee‎and / A: asks Lee / A: keep Lee / A: asks
 A: = Paid by Lee‎and Александру Петрову. Miss PERSON_2 too. _PERSON_1 PERSON_3. / A: save PERSON_2 agreed. / A: saved ANN LEE agreed.
+## what is only asked about because of another name gives way to what is typed and found there (#2354)
+A@1: doc Maya called. I met Maya Hart. I met Daniel Hart. / A: mark Maya#0 / A: after Daniel| Reed and Nora / A: detect Daniel Reed|Nora Hart / A: asks Maya|Maya Hart|Daniel Reed|Nora Hart / A: all / A: = PERSON_1 called. I met PERSON_1. I met PERSON_2 and PERSON_3.
+A: save PERSON_2 told PERSON_3. / A: saved Daniel Reed told Nora Hart. / A: move 0 / A: = PERSON_1 called. I met PERSON_1. I met PERSON_2 and PERSON_3.
+## and to a search's own category
+A@1: doc Maya called. I met Maya Hart. I paid Foster Hart. Mr Foster signed. / A: mark Maya#0 / A: detect Foster Hart=org|Mr Foster / A: all / A: = PERSON_1 called. I met PERSON_1. I paid ORG_2. PERSON_3 signed. / A: save ORG_2 paid PERSON_3. / A: saved Foster Hart paid Mr Foster.
