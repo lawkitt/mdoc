@@ -1710,13 +1710,17 @@ impl<'s> Text<'s> {
     }
 
     /// `range` from the first word of the name in it to the last, without a
-    /// link's address.
-    pub fn name_in(&self, range: &Range<usize>) -> Range<usize> {
-        let words = self.words_in(range);
-        let start = words.iter().map(|w| w.at.start).min();
+    /// `person`'s title before it and a link's address.
+    pub fn name_in(&self, range: &Range<usize>, person: bool) -> Range<usize> {
+        let mut words: Vec<_> = (self.touched(range))
+            .filter(|w| !self.is_syntax(&w.at))
+            .collect();
+        self.only_words(&mut words, |w| &w.at);
+        words.sort_by_key(|w| w.at.start);
+        let first = words.iter().find(|w| !person || !self.no_word_of(w));
         let end = words.iter().map(|w| w.at.end).max();
-        (start.zip(end)).map_or(range.clone(), |(start, end)| {
-            start.max(range.start)..end.min(range.end)
+        (first.zip(end)).map_or(range.clone(), |(first, end)| {
+            first.at.start.max(range.start)..end.min(range.end)
         })
     }
 
@@ -1806,13 +1810,13 @@ impl<'s> Text<'s> {
     /// The parts of `found` that are each something to ask about, where no
     /// alias can take the place of all of it: from each word on as many as one
     /// alias can stand for, and none of `places`, where an alias is already.
-    /// `by_line`: over a line end only where no text follows them. A word that
-    /// Markdown cuts in two is one of them, though no alias fits.
+    /// `one`: whether the words at a range may be one of them. A word that
+    /// Markdown cuts in two is one, though no alias fits.
     pub(crate) fn parts(
         &self,
         found: &Range<usize>,
         places: &[Range<usize>],
-        by_line: bool,
+        one: impl Fn(&Range<usize>) -> bool,
     ) -> Vec<Range<usize>> {
         let taken = |at: &Range<usize>| places.iter().any(|place| overlap(place, at));
         let mut words: Vec<Range<usize>> = (self.touched(found).map(|w| w.at.clone()))
@@ -1825,9 +1829,7 @@ impl<'s> Text<'s> {
         while let Some(first) = rest.first() {
             let fits = |to: &usize| {
                 let range = first.start..rest[to - 1].end;
-                (!by_line || crate::view::wrapped_value(self.source, &range, false))
-                    && self.takes_alias(&range).is_ok()
-                    && !taken(&range)
+                one(&range) && self.takes_alias(&range).is_ok() && !taken(&range)
             };
             let to = (1..=rest.len()).rev().find(fits).unwrap_or(1);
             parts.push(first.start..rest[to - 1].end);

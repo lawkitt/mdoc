@@ -380,8 +380,9 @@ impl Project<'_> {
                         .position(|wide| mark.is_rest() && all(wide));
                     // Only a link's address in them was replaced: the name is
                     // all there, and no longer words answer for it.
+                    let person = category == Category::Person;
                     let range = match whole {
-                        Some(at) => text.name_in(&open.wide.remove(at).range),
+                        Some(at) => text.name_in(&open.wide.remove(at).range, person),
                         None => mark.range.clone(),
                     };
                     asks.push((range, category));
