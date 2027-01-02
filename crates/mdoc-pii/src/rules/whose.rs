@@ -2094,7 +2094,8 @@ impl Seen<'_> {
     }
 
     /// Whether somebody is known by the lone `word` alone and is none of `all`,
-    /// whom it may be.
+    /// whom it may be, or there are two such who are not one person: of a Mr
+    /// and a Mrs Lee, Alex Lee can be one only.
     fn goes_by(
         &self,
         word: &Words,
@@ -2103,10 +2104,25 @@ impl Seen<'_> {
         theirs: Option<bool>,
         wordings: &Wordings,
     ) -> bool {
-        self.lone_people(word, wordings).any(|n| {
-            let its = self.woman(n);
-            (woman.is_none() || !two(its, woman)) && (two(its, theirs) || self.is_other(n, all))
-        })
+        let open = self.lone_people(word, wordings);
+        let open: BTreeMap<Number, Option<bool>> = (open.map(|n| self.names.root(n)))
+            .map(|n| (n, self.woman(n)))
+            .filter(|(_, its)| woman.is_none() || !two(*its, woman))
+            .collect();
+        let mut may_be = open.clone();
+        may_be.extend((all.iter().flatten()).map(|n| (self.names.root(*n), self.woman(*n))));
+        let titled = |who: &BTreeMap<_, _>, woman| who.values().any(|its| *its == Some(woman));
+        let apart = |(a, b): &(Number, Number)| {
+            let (a, b) = (self.names.root(*a), self.names.root(*b));
+            a != b
+                && (open.contains_key(&a) && may_be.contains_key(&b)
+                    || open.contains_key(&b) && may_be.contains_key(&a))
+        };
+        open.values().any(|its| two(*its, theirs))
+            || [true, false]
+                .iter()
+                .any(|&w| titled(&open, w) && titled(&may_be, !w))
+            || self.apart.iter().any(apart)
     }
 
     /// Whether `number` is a person of whom the Project knows a lone word only.
