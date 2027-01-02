@@ -192,8 +192,8 @@ impl Project<'_> {
         open.finds.retain(|find| !halves.contains(&find.range));
     }
 
-    /// What is asked about waits, whatever is decided elsewhere. Returns what
-    /// did not wait before.
+    /// What is asked about waits, whatever is decided elsewhere, and says
+    /// whether nothing in it was found itself. Returns what did not wait before.
     pub(super) fn note_asked(&self, id: &str, open: &mut Open) -> Vec<Range<usize>> {
         open.leave_aliases();
         let asked: Vec<Span> = {
@@ -203,12 +203,18 @@ impl Project<'_> {
             asked.filter(noted).collect()
         };
         let mut new = Vec::new();
-        for find in asked {
+        let found: Vec<_> = (open.finds.iter().filter(|find| !find.guess))
+            .map(|find| find.range.clone())
+            .collect();
+        let found = ByPlace::of(found.iter());
+        for mut find in asked {
             let waited = open.finds.len();
             open.finds.retain(|f| f.range != find.range);
             if open.finds.len() == waited {
                 new.push(find.range.clone());
             }
+            let raised = found.touched(&find.range).is_empty();
+            find.guess = !find.corrected && (find.guess || raised);
             open.finds.push(find);
         }
         decided(open);
@@ -216,8 +222,7 @@ impl Project<'_> {
     }
 
     /// Right before an answer: a name that waits makes its words known, and
-    /// what is asked about by them would go with it. Only then, as what waits
-    /// stands in the way of what is typed or found there later.
+    /// what is asked about by them would go with it. No other step needs all.
     fn note_all_asked(&self, id: &str, open: &mut Open) {
         let mut noted = HashSet::new();
         loop {

@@ -1,5 +1,5 @@
 The fixed cases of the names rebuild (#2170): 149 of the test model's 168, and
-776 on real words. `##` starts a case with an empty Vault, `--` goes on in the
+779 on real words. `##` starts a case with an empty Vault, `--` goes on in the
 one before. Steps stand in lines, or on one line with " / " between them;
 `world.rs` says what each does. `A@2` is a letter of Project 2,
 `A@0` an Unfiled one, `A` one of Project 1. `=` is what leaves, checked and recorded; `stands` the stored text.
@@ -2544,3 +2544,11 @@ A@1: doc Maya called. I met Maya Hart. I met Daniel Hart. / A: mark Maya#0 / A: 
 A: save PERSON_2 told PERSON_3. / A: saved Daniel Reed told Nora Hart. / A: move 0 / A: = PERSON_1 called. I met PERSON_1. I met PERSON_2 and PERSON_3.
 ## and to a search's own category
 A@1: doc Maya called. I met Maya Hart. I paid Foster Hart. Mr Foster signed. / A: mark Maya#0 / A: detect Foster Hart=org|Mr Foster / A: all / A: = PERSON_1 called. I met PERSON_1. I paid ORG_2. PERSON_3 signed. / A: save ORG_2 paid PERSON_3. / A: saved Foster Hart paid Mr Foster.
+## so it does where an answer came in between
+A@1: doc Maya called. I met Maya Hart. I met Daniel Hart. / A: mark Maya#0 / A: keep-one Maya Hart#0 / A: asks Maya|Daniel Hart / A: after Daniel| Reed and Nora / A: detect Daniel Reed|Nora Hart / A: all
+A: stands PERSON_1 called. I met Maya Hart. I met PERSON_2 and PERSON_3.
+## and where the search says what it is
+A@1: doc Maya called. I met Maya Hart. I paid Foster Hart. Mr Foster signed. / A: mark Maya#0 / A: keep-one Maya Hart#0 / A: asks Maya|Foster Hart|Foster / A: detect Foster Hart=org|Mr Foster / A: all
+A: stands PERSON_1 called. I met Maya Hart. I paid ORG_2. PERSON_3 signed.
+## but not where the user said so
+A@1: doc Maya called. I met Maya Hart. I paid Foster Hart. / A: mark Maya#0 / A: keep-one Maya Hart#0 / A: mark Foster Hart / A: detect Foster Hart=org / A: all / A: stands PERSON_1 called. I met Maya Hart. I paid PERSON_2.

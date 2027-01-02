@@ -235,7 +235,7 @@ pub struct Find {
     /// The user said which words are the name's.
     pub corrected: bool,
     /// No search has found them as they stand: something was typed in them
-    /// since.
+    /// since, or only the words of another name say that they may be one.
     #[serde(default)]
     pub guess: bool,
 }
