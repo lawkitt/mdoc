@@ -2538,6 +2538,94 @@ pub(super) fn people(source: &str, range: Range<usize>, cuts: &[usize]) -> Vec<R
         .collect()
 }
 
+/// Whether `text`, cut off a name of `category`, is nobody's: a title, or the
+/// legal form of a firm. The "MS" of "Acme MS" is no title.
+pub(super) fn nothing(text: &str, category: Category) -> bool {
+    match category {
+        Category::Person => Words::of(text).nobody(),
+        Category::Organization => super::firm::only_form(text),
+        _ => false,
+    }
+}
+
+/// What is left of what was found at `range` after the text at `typed` was
+/// typed in it. "James" is a part of "Daniel James Hart", and "Reed and Nora"
+/// makes two names of it, each with its words. Of "Daniel left. Mr Hart", the
+/// words on both sides are left. An address or a number stays one: it may have
+/// any words in it ("flat 3").
+pub(super) fn typed_into(
+    source: &str,
+    range: Range<usize>,
+    typed: &Range<usize>,
+    category: Category,
+    cuts: &[usize],
+) -> Vec<Range<usize>> {
+    let person = category == Category::Person;
+    // "Elm Row, Ltd" is a firm, too.
+    let blank = source[typed.clone()].contains(char::is_whitespace);
+    if !person && !(category == Category::Organization && blank) {
+        return vec![range];
+    }
+    let all = match person {
+        true => people(source, range, cuts),
+        false => vec![range],
+    };
+    let mut left = Vec::new();
+    for one in all {
+        let (start, end) = (one.start.max(typed.start), one.end.min(typed.end));
+        // "Hart, Daniel" is as much one name as "Hart Daniel".
+        let ends = |c: char| c.is_alphanumeric() || matches!(c, '.' | '!' | '?' | '…' | '\n');
+        let same = start >= end || !source[start..end].contains(ends);
+        if same || part_of_name(source, &one, &(start..end), person) {
+            left.push(one);
+            continue;
+        }
+        // Words that it only changed stay: "Dan" with "iela met Mig" typed in it.
+        let text = Text::of(source, cuts);
+        let cut = |at: usize| (text.words.iter()).find(|w| w.at.start < at && at < w.at.end);
+        let typed = cut(start).map_or(start, |word| word.at.end);
+        let typed = typed..cut(end).map_or(end, |word| word.at.start).max(typed);
+        let sides = text.runs(&one, &[typed]).into_iter();
+        left.extend(sides.filter(|side| !nothing(&source[side.clone()], category)));
+    }
+    left
+}
+
+/// Whether the words at `typed` can stand inside the one name that `name` is:
+/// no other words, nor a line end or the end of a sentence between two. In a
+/// person's name no other mark either, as in "Elm & Sons (UK) Ltd".
+fn part_of_name(source: &str, name: &Range<usize>, typed: &Range<usize>, person: bool) -> bool {
+    let found = &source[name.clone()];
+    let typed = typed.start - name.start..typed.end - name.start;
+    let text = Text::of(found, &[]);
+    let formatted = text.words.iter().any(|word| word.part == Part::Flow);
+    let words: Vec<_> = (text.words.iter())
+        .filter(|word| !formatted || word.part == Part::Flow)
+        .skip_while(|word| word.word.is_title_before())
+        .collect();
+    let in_it = |word: &Placed| overlap(&word.at, &typed);
+    let small = |word: &Placed| found[word.at.clone()].starts_with(char::is_lowercase);
+    let all_small = person && words.iter().all(|word| small(word));
+    let of_name = |word: &Placed| {
+        !word.word.is_title() && (all_small || !small(word) || is_particle(&word.word.lower))
+    };
+    let near = |near: &Placed, next: &Placed, gap: Range<usize>| {
+        let dot = || matches!(&next.word.gap, Gap::Mark(mark) if mark == ".");
+        let blank = matches!(next.word.gap, Gap::Blank | Gap::Joined);
+        let marks = match person {
+            true => blank || !near.word.long && dot(),
+            false => !near.word.long || !found[gap.clone()].contains(['.', '!', '?', ';', ':']),
+        };
+        marks && !found[gap].contains('\n')
+    };
+    (!person || words.len() <= 4)
+        && words.iter().all(|word| !in_it(word) || of_name(word))
+        && (words.windows(2)).all(|two| {
+            let gap = two[0].at.end..two[1].at.start.max(two[0].at.end);
+            !overlap(&gap, &typed) || near(two[0], two[1], gap)
+        })
+}
+
 /// The line ends inside a text's paragraphs, looked for once.
 pub(super) type Breaks = OnceCell<Vec<Range<usize>>>;
 

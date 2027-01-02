@@ -160,15 +160,20 @@ impl Project<'_> {
                 other.needs_scan = true;
             }
         }
-        let mut there = Vec::new();
+        let there: Vec<Range<usize>> = (finds.iter())
+            .map(|find| real(&d.state, find.range.start)..real(&d.state, find.range.end))
+            .collect();
+        give_way(&mut open, finds, &there);
         let breaks = Breaks::new();
-        for Find {
-            range, category, ..
-        } in finds
-        {
-            let at = real(&d.state, range.start)..real(&d.state, range.end);
-            there.push(at.clone());
-            find(&mut open, at, *category, words::widened, true, &breaks);
+        for (at, Find { category, .. }) in there.iter().zip(finds) {
+            find(
+                &mut open,
+                at.clone(),
+                *category,
+                words::widened,
+                true,
+                &breaks,
+            );
         }
         self.drop_halves(&d.id, &mut open, &there);
         self.note_asked(&d.id, &mut open);
@@ -974,7 +979,37 @@ fn correct_find(open: &mut Open, was: &Span, range: Range<usize>, category: Cate
         range,
         category,
         corrected: true,
+        guess: false,
     });
+}
+
+/// A guess gives way to another name that is found in the middle of it: "Bob
+/// Hart" in "Elm Bob Hart Row Ltd", and to two in it: "Daniel Reed" and "Nora
+/// Hart". All the words beside them are asked about, too.
+fn give_way(open: &mut Open, there: &[Find], at: &[Range<usize>]) {
+    let middle = |find: &Span| {
+        let whole = |at: &Range<usize>| at.start <= find.range.start && find.range.end <= at.end;
+        let other = |(one, at): &(&Find, &Range<usize>)| {
+            let name = Words::of(&open.text[(*at).clone()]);
+            find.range.start < at.start
+                && at.end < find.range.end
+                && (one.category != find.category || name.len() > 1)
+        };
+        let found_again = at.iter().any(whole);
+        let in_it = |at: &&Range<usize>| find.range.start <= at.start && at.end <= find.range.end;
+        let first = at.iter().filter(in_it).map(|at| at.end).min();
+        let two = first.is_some_and(|end| at.iter().filter(in_it).any(|at| end <= at.start));
+        find.guess && !found_again && (two || there.iter().zip(at).any(|found| other(&found)))
+    };
+    let (gone, stay): (Vec<_>, Vec<_>) = open.finds.iter().cloned().partition(middle);
+    open.finds = stay;
+    for find in gone {
+        let mut beside = Text::of(&open.text, &open.cuts()).runs(&find.range, at);
+        beside.retain(|side| !words::nothing(&open.text[side.clone()], find.category));
+        for name in beside {
+            open.add_find(name, find.category);
+        }
+    }
 }
 
 /// The name at `was` is at `range` now: what was cut off may be another one.
@@ -1286,18 +1321,28 @@ fn write(open: &mut Open, range: Range<usize>, new: &str) {
         .collect();
     let edges = open.edges();
     let breaks = Breaks::new();
+    let typed = start..start + new.len();
     for find in std::mem::take(&mut open.finds) {
         let Some(range) = moved(&find.range).filter(|range| !range.is_empty()) else {
             continue;
         };
         let whole = words::widened(&open.text, range, &edges, &breaks);
-        if open.text[whole.clone()].contains(char::is_alphanumeric) {
-            let corrected = find.corrected && !cuts(&find.range);
-            open.finds.push(Span {
-                range: whole,
-                corrected,
-                ..find
-            });
+        let inside = find.range.start <= start && end <= find.range.end && cuts(&find.range);
+        let left = match inside {
+            true => words::typed_into(&open.text, whole, &typed, find.category, &edges),
+            false => vec![whole],
+        };
+        for range in left {
+            let range = words::widened(&open.text, range, &edges, &breaks);
+            if open.text[range.clone()].contains(char::is_alphanumeric) {
+                let corrected = find.corrected && !cuts(&find.range);
+                open.finds.push(Span {
+                    range,
+                    corrected,
+                    category: find.category,
+                    guess: !corrected && (find.guess || inside),
+                });
+            }
         }
     }
     decided(open);

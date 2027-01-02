@@ -1,5 +1,5 @@
 The fixed cases of the names rebuild (#2170): 149 of the test model's 168, and
-759 on real words. `##` starts a case with an empty Vault, `--` goes on in the
+770 on real words. `##` starts a case with an empty Vault, `--` goes on in the
 one before. Steps stand in lines, or on one line with " / " between them;
 `world.rs` says what each does. `A@2` is a letter of Project 2,
 `A@0` an Unfiled one, `A` one of Project 1. `=` is what leaves, checked and recorded; `stands` the stored text.
@@ -2494,3 +2494,27 @@ A@0: doc [see Ms Lee](https://x.invalid) Bob Lee sat. The `old Тамару` Bob
 A: not b / A: asks Bob
 ## an answer about no words is refused
 A: doc Ann sat. / A: no leave
+## what is typed in a name that waits may make two of it (#2354)
+A@1: doc I met Daniel Hart. / A: detect Daniel Hart / A: after Daniel| Reed and Nora / A: asks Daniel Reed|Nora Hart
+A: detect Daniel Reed|Nora Hart / A: asks Daniel Reed|Nora Hart / A: all / A: = I met PERSON_1 and PERSON_2. / A: save PERSON_1 told PERSON_2. / A: saved Daniel Reed told Nora Hart. / A: move 0 / A: = I met PERSON_1 and PERSON_2.
+## or leave other words between its two sides
+A@1: doc I met Daniel Hart. / A: detect Daniel Hart / A: after Daniel| Reed left. Mr Miguel / A: asks Daniel|Hart
+A: detect Daniel Reed|Miguel Hart / A: asks Daniel Reed|Miguel Hart / A: all / A: = I met PERSON_1 left. Mr PERSON_2. / A: save PERSON_2 agreed. / A: saved Miguel Hart agreed.
+## a word that the text only changes stays whole
+A@1: doc I met Daniel Hart. / A: detect Daniel Hart / A: over iel Hart|iela, and Ann Hart / A: asks Daniela|Ann Hart
+## but another word of the name makes it no less one
+A@1: doc I met Daniel Hart. / A: detect Daniel Hart / A: after Daniel| James van / A: asks Daniel James van Hart / A: detect Hart / A: all / A: = I met PERSON_1.
+## a firm that waits doesn't grow over other words either
+A@1: doc We asked Elm Row Ltd today. / A: detect Elm Row Ltd=org / A: after Elm| paid. Bob Hart saw / A: asks Elm|Row Ltd / A: detect Bob Hart / A: asks Elm|Bob Hart|Row Ltd / A: all / A: = We asked ORG_1 paid. PERSON_2 saw ORG_3 today.
+## and a name found in the middle of what was typed in wins
+A@1: doc We asked Elm Row Ltd today. / A: detect Elm Row Ltd=org / A: after Elm| Bob Hart / A: asks Elm Bob Hart Row Ltd / A: detect Bob Hart / A: asks Elm|Bob Hart|Row Ltd / A: all / A: = We asked ORG_1 PERSON_2 ORG_3 today.
+## an address keeps what is typed in it, but not another name
+A@1: doc He lives at 12 Elm Row, Leeds. / A: scan 12 Elm Row, Leeds / A: after Row|, Flat 3 / A: asks 12 Elm Row, Flat 3, Leeds / A: after Row|. Bob Hart is in / A: scan Bob Hart / A: asks 12 Elm Row|Bob Hart|is in, Flat 3, Leeds / A: all / A: = He lives at ADDRESS_1. PERSON_2 ADDRESS_3.
+## all the words beside it stay asked about, in small letters too
+A@1: doc He lives at 12 elm Harbour road, leeds. / A: scan 12 elm Harbour road, leeds / A: after road| (c/o Bob Hart) / A: detect Bob Hart / A: asks 12 elm Harbour road (c/o|Bob Hart|leeds / A: all / A: = He lives at ADDRESS_1 PERSON_2), ADDRESS_3.
+## two names found in it win also at its ends
+A@1: doc I met Daniel Hart. / A: detect Daniel Hart / A: after Daniel| Reed Nora / A: asks Daniel Reed Nora Hart / A: detect Daniel Reed|Nora Hart / A: asks Daniel Reed|Nora Hart / A: all / A: = I met PERSON_1 PERSON_2. / A: save PERSON_2 agreed. / A: saved Nora Hart agreed.
+## the "MS" of a firm is no title
+A@1: doc We hired Acme MS. / A: detect Acme MS=org / A: after Acme| instead of / A: asks Acme|MS / A: all / A: = We hired ORG_1 instead of ORG_2.
+## a comma typed in a name doesn't make two of it
+A@1: doc I met Hart Daniel. Nora Hart left. / A: detect Hart Daniel|Nora Hart / A: after Hart|, / A: asks Hart, Daniel|Nora Hart / A: all / A: = I met PERSON_1. PERSON_2 left. / A: save PERSON_1 agreed. / A: saved Hart, Daniel agreed.
