@@ -776,25 +776,12 @@ impl<'a> Seen<'a> {
             };
             match self.text.takes_alias(&find.range) {
                 Ok(range) if !new(&range) => vec![(Span { range, ..find }, false)],
-                // "Ann [Lee](https://x.invalid/PERSON_1)": no alias can take the
-                // place of the link, so "Ann" and "Lee" are asked about.
+                // No alias can take the place of a link with one in its address.
                 Ok(_) if matches!(find.category, Category::Person | Category::Organization) => {
-                    let mut parts = self.text.parts(&find.range, over, |range| {
-                        let all = self.text.takes_alias(range);
-                        all.is_ok_and(|all| !over.iter().any(|o| overlap(o, &all)))
-                    });
+                    let parts = self.text.sides(&find.range, over, find.category);
                     if parts == [find.range.clone()] {
                         return vec![(find, true)];
                     }
-                    // But not about a lone "A.", a "Ms" or a "Ltd".
-                    parts.retain(|part| {
-                        let words = &self.open.text[part.clone()];
-                        words.chars().filter(|c| c.is_alphabetic()).count() > 1
-                            && match find.category {
-                                Category::Person => !Words::of(words).nobody(),
-                                _ => !firm::only_form(words),
-                            }
-                    });
                     let part = |range| (Span::new(range, find.category), false);
                     parts.into_iter().map(part).collect()
                 }

@@ -365,6 +365,8 @@ impl Project<'_> {
         if to.id.is_some() {
             let text = Text::of(&open.text, &open.cuts());
             let mut asks = Vec::new();
+            let places = open.marks.iter().filter(|mark| mark.name().is_some());
+            let places: Vec<_> = places.map(|mark| mark.range.clone()).collect();
             open.marks.retain(|mark| match mark.what {
                 What::Left {
                     how: Left::Keep(category),
@@ -381,11 +383,14 @@ impl Project<'_> {
                     // Only a link's address in them was replaced: the name is
                     // all there, and no longer words answer for it.
                     let person = category == Category::Person;
-                    let range = match whole {
-                        Some(at) => text.name_in(&open.wide.remove(at).range, person),
-                        None => mark.range.clone(),
+                    let ranges = match whole {
+                        Some(at) => {
+                            let name = text.name_in(&open.wide.remove(at).range, person);
+                            text.sides(&name, &places, category)
+                        }
+                        None => vec![mark.range.clone()],
                     };
-                    asks.push((range, category));
+                    asks.extend(ranges.into_iter().map(|range| (range, category)));
                     false
                 }
                 _ => true,

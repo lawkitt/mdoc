@@ -1,5 +1,5 @@
 The fixed cases of the names rebuild (#2170): 149 of the test model's 168, and
-735 on real words. `##` starts a case with an empty Vault, `--` goes on in the
+737 on real words. `##` starts a case with an empty Vault, `--` goes on in the
 one before. Steps stand in lines, or on one line with " / " between them;
 `world.rs` says what each does. `A@2` is a letter of Project 2,
 `A@0` an Unfiled one, `A` one of Project 1. `=` is what leaves, checked and recorded; `stands` the stored text.
@@ -2431,3 +2431,9 @@ A@0: doc So Acme [MS](https://x.invalid/Bob) paid. / A: detect Acme [MS=org / A:
 ## a scan that finds a name over the start of such a link asks about each side, and the link stays one
 A@1: doc So Ann [Macdonald](https://x.invalid/Bob) paid. / A: mark Bob / A: all / A: detect Ann [Macdonald / A: asks Ann|Macdonald / A: all / A: stands So PERSON_2 [PERSON_3](https://x.invalid/PERSON_1) paid.
 B@2: doc So Acme MS [Group](https://x.invalid/Bob) paid. / B: mark Bob / B: all / B: detect Acme MS [Group=org / B: asks Acme MS|Group / B: all / B: stands So ORG_5 [ORG_6](https://x.invalid/PERSON_4) paid.
+## each side waits by itself after a move, too, and takes the format around it along
+A@0: doc So Acme [MS](https://x.invalid/Bob) paid. / A: detect Acme [MS=org / A: keep Acme [MS](https://x.invalid/Bob) / A: mark Bob / A: all / A: move 1 / A: replace Acme / A: asks MS / A: refused
+B@0: doc So Acme **West** [Group](https://x.invalid/Bob) paid. / B: detect Acme **West** [Group=org / B: keep Acme **West** [Group](https://x.invalid/Bob) / B: mark Bob / B: all / B: move 2 / B: all / B: stands So ORG_4 [ORG_5](https://x.invalid/PERSON_3) paid.
+## a side is a name with one letter and a digit, or where nothing else is left of it
+A@1: doc So 3M [Corp](https://x.invalid/Bob) paid. / A: mark Bob / A: all / A: detect 3M [Corp=org / A: asks 3M / A: all / A: asks
+B@2: doc So X [Corp](https://x.invalid/Bob) paid. / B: mark Bob / B: all / B: detect X [Corp=org / B: asks X|Corp / B: all / B: asks
