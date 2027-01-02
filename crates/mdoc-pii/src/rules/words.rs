@@ -1852,7 +1852,8 @@ impl<'s> Text<'s> {
 
     /// The name at `range` on each side of a link with one of `places` in its
     /// address: "Ann" and "Lee" of "Ann [Lee](https://x.invalid/PERSON_1)".
-    /// Not a lone "A.", a "Ms" or a "Ltd" there, unless it is all there is.
+    /// Not a lone "A.", a "Ms" or a "Ltd" there; if there is nothing else, or
+    /// it is no name, all of it.
     pub(crate) fn sides(
         &self,
         range: &Range<usize>,
@@ -1862,22 +1863,22 @@ impl<'s> Text<'s> {
         let free = |at: &Range<usize>| !places.iter().any(|place| overlap(place, at));
         let whole = |at: &Range<usize>| self.takes_alias(at).ok().filter(free);
         let parts = self.parts(range, places, |at| whole(at).is_some());
-        if parts == [range.clone()] {
-            return parts;
-        }
         let name = |part: &&Range<usize>| {
             let words = &self.source[(*part).clone()];
             words.contains(char::is_alphabetic)
                 && words.chars().filter(|c| c.is_alphanumeric()).count() > 1
                 && match category {
-                    Category::Organization => !super::firm::only_form(words),
-                    _ => !Words::of(words).nobody(),
+                    Category::Person => !Words::of(words).nobody(),
+                    _ => !super::firm::only_form(words),
                 }
         };
         let names: Vec<_> = parts.iter().filter(name).cloned().collect();
-        let all = names.is_empty() && free(range);
-        let parts = (if all { parts } else { names }).into_iter();
-        parts.map(|part| whole(&part).unwrap_or(part)).collect()
+        let of_words = matches!(category, Category::Person | Category::Organization);
+        if !of_words || names.is_empty() && free(range) {
+            return vec![range.clone()];
+        }
+        let names = names.into_iter();
+        names.map(|part| whole(&part).unwrap_or(part)).collect()
     }
 
     pub(crate) fn is_syntax(&self, range: &Range<usize>) -> bool {

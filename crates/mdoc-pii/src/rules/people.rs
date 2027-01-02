@@ -383,14 +383,17 @@ impl Project<'_> {
                     // Only a link's address in them was replaced: the name is
                     // all there, and no longer words answer for it.
                     let person = category == Category::Person;
-                    let ranges = match whole {
+                    let range = match whole {
                         Some(at) => {
                             let name = text.name_in(&open.wide.remove(at).range, person);
-                            text.sides(&name, &places, category)
+                            // What one answer leaves of it waits by itself.
+                            let sides = text.sides(&name, &places, category);
+                            asks.extend(sides.into_iter().map(|side| (side, category)));
+                            name
                         }
-                        None => vec![mark.range.clone()],
+                        None => mark.range.clone(),
                     };
-                    asks.extend(ranges.into_iter().map(|range| (range, category)));
+                    asks.push((range, category));
                     false
                 }
                 _ => true,

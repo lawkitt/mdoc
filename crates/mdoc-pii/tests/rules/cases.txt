@@ -2434,6 +2434,7 @@ B@2: doc So Acme MS [Group](https://x.invalid/Bob) paid. / B: mark Bob / B: all 
 ## each side waits by itself after a move, too, and takes the format around it along
 A@0: doc So Acme [MS](https://x.invalid/Bob) paid. / A: detect Acme [MS=org / A: keep Acme [MS](https://x.invalid/Bob) / A: mark Bob / A: all / A: move 1 / A: replace Acme / A: asks MS / A: refused
 B@0: doc So Acme **West** [Group](https://x.invalid/Bob) paid. / B: detect Acme **West** [Group=org / B: keep Acme **West** [Group](https://x.invalid/Bob) / B: mark Bob / B: all / B: move 2 / B: all / B: stands So ORG_4 [ORG_5](https://x.invalid/PERSON_3) paid.
-## a side is a name with one letter and a digit, or where nothing else is left of it
+## a side is a name with one letter and a digit, too, and the whole name stays known
 A@1: doc So 3M [Corp](https://x.invalid/Bob) paid. / A: mark Bob / A: all / A: detect 3M [Corp=org / A: asks 3M / A: all / A: asks
-B@2: doc So X [Corp](https://x.invalid/Bob) paid. / B: mark Bob / B: all / B: detect X [Corp=org / B: asks X|Corp / B: all / B: asks
+B@0: doc So Quennell [Estates](https://x.invalid/Bob) paid. / B: detect Quennell [Estates=org / B: keep Quennell [Estates](https://x.invalid/Bob) / B: mark Bob / B: all / B: move 2 / B: asks Quennell|Estates
+C@2: doc We paid quennell estates yesterday. / C: asks quennell estates
