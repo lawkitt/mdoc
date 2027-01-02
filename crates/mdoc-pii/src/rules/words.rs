@@ -2538,20 +2538,32 @@ pub(super) fn people(source: &str, range: Range<usize>, cuts: &[usize]) -> Vec<R
         .collect()
 }
 
-/// What is left of one person's name at `range` after the text at `typed` was
+/// What is left of what was found at `range` after the text at `typed` was
 /// typed in it. "James" is a part of "Daniel James Hart", and "Reed and Nora"
 /// makes two names of it, each with its words. Of "Daniel left. Mr Hart", the
-/// words on both sides are left.
+/// words on both sides are left. An address or a number stays one: it may have
+/// any words in it ("flat 3").
 pub(super) fn typed_into(
     source: &str,
     range: Range<usize>,
     typed: &Range<usize>,
+    category: Category,
     cuts: &[usize],
 ) -> Vec<Range<usize>> {
+    let person = category == Category::Person;
+    // "Elm Row, Ltd" is a firm, too.
+    let blank = source[typed.clone()].contains(char::is_whitespace);
+    if !person && !(category == Category::Organization && blank) {
+        return vec![range];
+    }
+    let all = match person {
+        true => people(source, range, cuts),
+        false => vec![range],
+    };
     let mut left = Vec::new();
-    for one in people(source, range, cuts) {
+    for one in all {
         let (start, end) = (one.start.max(typed.start), one.end.min(typed.end));
-        if start >= end || part_of_name(source, &one, &(start..end)) {
+        if start >= end || part_of_name(source, &one, &(start..end), person) {
             left.push(one);
             continue;
         }
@@ -2566,9 +2578,10 @@ pub(super) fn typed_into(
     left
 }
 
-/// Whether the words at `typed` can stand inside the one person's name that
-/// `name` is: no other words, nor a mark or a line end between two.
-fn part_of_name(source: &str, name: &Range<usize>, typed: &Range<usize>) -> bool {
+/// Whether the words at `typed` can stand inside the one name that `name` is:
+/// no other words, nor a line end or the end of a sentence between two. In a
+/// person's name no other mark either, as in "Elm & Sons (UK) Ltd".
+fn part_of_name(source: &str, name: &Range<usize>, typed: &Range<usize>, person: bool) -> bool {
     let found = &source[name.clone()];
     let typed = typed.start - name.start..typed.end - name.start;
     let text = Text::of(found, &[]);
@@ -2579,16 +2592,20 @@ fn part_of_name(source: &str, name: &Range<usize>, typed: &Range<usize>) -> bool
         .collect();
     let in_it = |word: &Placed| overlap(&word.at, &typed);
     let small = |word: &Placed| found[word.at.clone()].starts_with(char::is_lowercase);
-    let all_small = words.iter().all(|word| small(word));
+    let all_small = person && words.iter().all(|word| small(word));
     let of_name = |word: &Placed| {
         !word.word.is_title() && (all_small || !small(word) || is_particle(&word.word.lower))
     };
     let near = |near: &Placed, next: &Placed, gap: Range<usize>| {
         let dot = || matches!(&next.word.gap, Gap::Mark(mark) if mark == ".");
         let blank = matches!(next.word.gap, Gap::Blank | Gap::Joined);
-        (blank || !near.word.long && dot()) && !found[gap].contains('\n')
+        let marks = match person {
+            true => blank || !near.word.long && dot(),
+            false => !near.word.long || !found[gap.clone()].contains(['.', '!', '?', ';', ':']),
+        };
+        marks && !found[gap].contains('\n')
     };
-    words.len() <= 4
+    (!person || words.len() <= 4)
         && words.iter().all(|word| !in_it(word) || of_name(word))
         && (words.windows(2)).all(|two| {
             let gap = two[0].at.end..two[1].at.start.max(two[0].at.end);

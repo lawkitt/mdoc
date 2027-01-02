@@ -51,6 +51,8 @@ pub(super) struct Span {
     pub category: Category,
     /// The user said that these are the name's words.
     pub corrected: bool,
+    /// As in [`Find::guess`].
+    pub guess: bool,
 }
 
 impl Span {
@@ -59,6 +61,7 @@ impl Span {
             range,
             category,
             corrected: false,
+            guess: false,
         }
     }
 }
@@ -195,6 +198,7 @@ impl Open {
                 range: real(find.range.start)..real(find.range.end),
                 category: find.category,
                 corrected: find.corrected,
+                guess: find.guess,
             })
             .collect();
         open.wide = (state.wide.iter())
@@ -274,6 +278,7 @@ impl Open {
                 range: kept(&state, &find.range),
                 category: find.category,
                 corrected: find.corrected,
+                guess: find.guess,
             })
             .collect();
         for wide in self.wide.iter().filter(|wide| self.is_split(wide)) {
@@ -375,7 +380,9 @@ impl Open {
         self.marks.sort_by_key(|mark| mark.range.start);
     }
 
+    /// What is found at exactly the words of a guess takes its place.
     pub(crate) fn add_find(&mut self, range: Range<usize>, category: Category) {
+        self.finds.retain(|find| !find.guess || find.range != range);
         let there = |find: &Span| find.range == range && find.category == category;
         if !self.finds.iter().any(there) {
             self.finds.push(Span::new(range, category));

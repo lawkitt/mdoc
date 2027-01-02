@@ -234,6 +234,10 @@ pub struct Find {
     pub category: Category,
     /// The user said which words are the name's.
     pub corrected: bool,
+    /// No search has found them as they stand: something was typed in them
+    /// since.
+    #[serde(default)]
+    pub guess: bool,
 }
 
 impl Find {
@@ -242,6 +246,7 @@ impl Find {
             range,
             category,
             corrected: false,
+            guess: false,
         }
     }
 }
