@@ -1,5 +1,5 @@
 The fixed cases of the names rebuild (#2170): 149 of the test model's 168, and
-825 on real words. `##` starts a case with an empty Vault, `--` goes on in the
+829 on real words. `##` starts a case with an empty Vault, `--` goes on in the
 one before. Steps stand in lines, or on one line with " / " between them;
 `world.rs` says what each does. `A@2` is a letter of Project 2,
 `A@0` an Unfiled one, `A` one of Project 1. `=` is what leaves, checked and recorded; `stands` the stored text.
@@ -2703,3 +2703,11 @@ B@2: doc Stone Ltd signed. Stones fell. Green Ltd left. Greens grew. / B: detect
 A@1: doc ООО «Лев Толстой» платит. Толстому дали. / A: detect Лев Толстой / A: all / A: stands ORG_1 платит. Толстому дали. / A: asks Толстому / A: refused / A: replace Толстому / A: = ORG_1 платит. PERSON_2 дали.
 ## the person in a firm's name stays found where the user says which words are the firm's
 A@1: doc Ann Lee Ltd signed. Lees left. / A: detect Ann Lee / A: fix Ann Lee Ltd|Lee Ltd / A: asks Ann|Lee Ltd|Lees / A: replace Lee Ltd / A: replace Ann / A: stands PERSON_2 ORG_1 signed. Lees left. / A: asks Lees / A: refused
+## who is found only in a firm's name is nobody of the letter: of two other Harts the lone one is neither
+B@1: doc Maya Hart called. / B: detect Maya Hart / A@1: doc Maya Hart Ltd signed. Daniel Hart replied. Hart left. / A: detect Maya Hart|Daniel Hart / A: all / A: = ORG_1 signed. PERSON_2 replied. PERSON_3 left.
+-- also where the other letter comes after the answer
+C@2: doc Maya Hart Ltd signed. Daniel Hart replied. Hart left. / C: detect Maya Hart|Daniel Hart / C: replace Maya Hart Ltd / D@2: doc Maya Hart called. / D: detect Maya Hart / C: replace Daniel Hart / C: asks Hart
+## nor does a move make the lone one the person in the firm's name
+E@3: doc Maya Hart called. / E: detect Maya Hart / E: all / F@0: doc Maya Hart Ltd signed. Hart left. / F: detect Maya Hart / F: replace Hart / F: move 3 / F: all / E: stands PERSON_1 called. / F: = ORG_3 signed. PERSON_2 left.
+## a word the user corrected is decided with the firm that takes it in
+A@1: doc Maya Hart, Blue Ltd signed. / A: detect Maya Hart|Blue Ltd=org / A: replace Blue Ltd / A: fix Maya Hart|Hart / A: fix Blue Ltd|Maya Hart, Blue Ltd / A: asks / A: = ORG_1 signed.

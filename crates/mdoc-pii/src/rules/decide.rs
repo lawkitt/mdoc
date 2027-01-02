@@ -1,7 +1,6 @@
 //! What the user decides in one document.
 use super::{
     Document, Names, Number, Project, Proposal, Refused, Summary, Whose,
-    firm::has_form,
     intake::lines_of_no_name,
     open::{Mark, Open, Span, What, kept, overlap, real},
     records::{At, Find, Held, Left, LeftAsIs, Once, Place, PlaceId, Source, State, Used, Wide},
@@ -1127,29 +1126,11 @@ fn decided(open: &mut Open, names: &Names) {
         let text = Text::of(&open.text, &open.cuts());
         open.finds
             .iter()
-            .filter(|f| !text.covered(&f.range, &over) || in_firm(open, f, names))
+            .filter(|f| !text.covered(&f.range, &over) || (!f.corrected && open.in_firm(f, names)))
             .cloned()
             .collect()
     };
     open.finds = left;
-}
-
-/// Whether a search found a person at `find`, and a firm is replaced over their
-/// last word that has others beside it: "Ann Lee" with "Lee Ltd" replaced, too.
-fn in_firm(open: &Open, find: &Span, names: &Names) -> bool {
-    let (marks, at) = (&open.marks, &find.range);
-    let firm = marks.get(marks.partition_point(|mark| mark.range.end < at.end));
-    let has = |mark: &Mark| {
-        overlap(&mark.range, at) && (mark.range.start < at.start || at.end < mark.range.end)
-    };
-    find.category == Category::Person
-        && !find.guess
-        && firm.is_some_and(|mark| {
-            let category = mark.name().and_then(|number| names.category(number));
-            category == Some(Category::Organization)
-                && has(mark)
-                && has_form(&open.text[mark.range.clone()])
-        })
 }
 
 /// What `was` had at `from` is at `to` in `d` too, where the same text is.

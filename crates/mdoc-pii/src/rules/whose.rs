@@ -164,6 +164,8 @@ pub(super) struct Seen<'a> {
     known_words: OnceCell<HashSet<String>>,
     /// [`Self::waiting`], read once.
     waiting: OnceCell<Vec<Rc<Words>>>,
+    /// [`Self::people_here`], read once.
+    people_here: OnceCell<Vec<Range<usize>>>,
 }
 
 /// Words that somebody is known by.
@@ -258,6 +260,7 @@ impl<'a> Seen<'a> {
             firms: OnceCell::new(),
             known_words: OnceCell::new(),
             waiting: OnceCell::new(),
+            people_here: OnceCell::new(),
         };
         seen.read();
         seen.full = seen.full_names();
@@ -2274,19 +2277,45 @@ impl Seen<'_> {
         only(&here.chain(there).collect())
     }
 
+    /// Where the people's names wait here to be replaced. The "Maya Hart" found
+    /// in "Maya Hart Ltd" is nobody of this document.
+    fn people_here(&self) -> &[Range<usize>] {
+        self.people_here.get_or_init(|| {
+            let finds = &self.open.finds;
+            let names: Vec<_> = finds.iter().map(|find| find.range.clone()).collect();
+            let firms: Vec<_> = (finds.iter())
+                .filter(|find| find.category == Category::Organization)
+                .map(|find| &find.range)
+                .filter(|at| firm::has_form(&self.open.text[(*at).clone()]))
+                .collect();
+            let in_firm = |find: &Span| {
+                let at = &find.range;
+                let has = |firm: &&Range<usize>| {
+                    overlap(firm, at) && (firm.start < at.start || at.end < firm.end)
+                };
+                firms.iter().any(has)
+                    || self.open.in_firm(find, self.names)
+                    || (self.firm_around(at, None, find.category, &names)).is_some()
+            };
+            let people = (self.open.waiting()).filter(|find| find.category == Category::Person);
+            people
+                .filter(|find| !in_firm(find))
+                .map(|find| find.range.clone())
+                .collect()
+        })
+    }
+
     /// The people's names that wait here to be replaced.
     pub fn waits_here(&self) -> impl Iterator<Item = Rc<Words>> {
-        let people = (self.open.waiting()).filter(|find| find.category == Category::Person);
-        people.map(|find| {
-            let words = &self.open.text[find.range.clone()];
-            Rc::new(Words::named(words, Some(find.category)))
+        self.people_here().iter().map(|at| {
+            let words = &self.open.text[at.clone()];
+            Rc::new(Words::named(words, Some(Category::Person)))
         })
     }
 
     /// What the title before each of [`Self::waits_here`] says.
     pub fn titles_here(&self) -> impl Iterator<Item = Option<bool>> {
-        let people = (self.open.waiting()).filter(|find| find.category == Category::Person);
-        people.map(|find| self.text.woman(&find.range))
+        (self.people_here().iter()).map(|at| self.text.woman(at))
     }
 
     /// Those, and the ones of the other documents.
