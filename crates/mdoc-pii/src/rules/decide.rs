@@ -222,7 +222,8 @@ impl Project<'_> {
     }
 
     /// Right before an answer: a name that waits makes its words known, and
-    /// what is asked about by them would go with it. No other step needs all.
+    /// what is asked about by them would go with it. No other step needs all: a
+    /// replaced name goes on making its words known.
     fn note_all_asked(&self, id: &str, open: &mut Open) {
         let mut noted = HashSet::new();
         loop {
@@ -311,7 +312,6 @@ impl Project<'_> {
     /// as it is. One that no alias can replace stays.
     pub fn accept(&mut self, d: &mut Document, proposals: &[Proposal]) -> Result<(), Refused> {
         self.commit(d, |project, d, open| {
-            project.note_all_asked(&d.id, open);
             let mut made: HashMap<&str, Number> = HashMap::new();
             let places: Vec<Range<usize>> = (proposals.iter())
                 .map(|p| real(&d.state, p.at.start)..real(&d.state, p.at.end))
