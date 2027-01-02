@@ -291,6 +291,36 @@ fn what_is_right_is_no_broken_rule() {
         "B@0: doc Bob Lee\\n12 Harbour Street\\n\\nBob Lee\\n12 Harbour Street\\n\\nThe end. \
          / B: detect Bob Lee\\n12 Harbour Street / B: replace-one Bob Lee\\n12 Harbour Street#0 \
          / B: keep Bob Lee\\n12 Harbour Street#1 / B: detect Bob Lee\\n12 Harbour Street=org",
+        // "Вераx" is a case of "Вера", and the user kept it.
+        "B@0: doc **Вера\\nТитова** Partner. We met [Hart](https://x.invalid) Partner. Вера Титова sat. \
+         / B: detect Вера\\nТитова / B: after а|x / B: all \
+         / B: keep-one Вераx\\nТитова#0",
+        // "A. L." is no name here, whoever else has these initials.
+        "A@2: doc Dear Lee, **A.\\nM. Lee** agreed. FORM_2: Maria. \
+         / B@2: doc Her son, Bob Lee Ltd, saw A.\\nL..\\n\\nA. L. left. \
+         / B: detect A.\\nL / B: double A. L#0 / B: not-one A. L#1 / A: move 1 \
+         / B: move 1 / A: type Ann Lee met Bob Lee. / A: scan Ann Lee / A: all / B: all",
+        // The user said that both are one.
+        "A@0: doc ANN\\nLEE sat. On Monday **Ann agreed** to pay. Give Maria **Monday morning** off. \
+         / A: mark Ann#0 / A: over E|. / A: org Ann#0 / A: same ANN\\nL.E#0|Ann#0",
+        // The user took the "Mr" of "Mr Stone" into another name.
+        "A@1: doc > Титова,\\n> Кравцу\\n> 12 Harbour Street\\n\\nBarrow-in-Furness left. \
+         / B@1: doc > Signed by Le\\n> Marchant today.\\n> Belle met Hart. \
+         / C@2: doc - Daniel\\n- Daniel Hart and Hart \
+         / A: detect Кравцу\\n> 12 Harbour Street=org / A: type Ms Belle Stone came. \
+         / A: scan Belle Stone / A: all / B: type Mr Stone rang. / B: all \
+         / C: type Mr Stone paid. / C: move 1 / C: detect Daniel\\n- Daniel \
+         / C: new Hart Mr#0",
+        // "A. M. Lee" stands there on one line, too.
+        "A@0: doc A M\\nLee Ann\\nSmith-Jones signed. A. M. Lee too. \
+         / A: detect A M\\nLee Ann",
+        // "Ann Maria Lee" on the list may be both.
+        "A@1: doc <b>Ann Maria\\nLee</b> Partner. **Mr Harts** Partner. **[Ann\\nLee](https://x.invalid)** Partner. \
+         / A: detect Maria\\nLee / A: replace Maria\\nLee#0 / A: add Ann Maria Lee",
+        // "Mr Ann Lee" right after a quotation mark has both titles then.
+        "A@1: doc > Peter Roberts,\\n> Bob\\n> 12 Harbour Street\\n\\nPeter Roberts left. \
+         / B@1: doc So wrote Elm Ltd \"Mr Ann Lee has paid us all\" yesterday. Sabine Müller left. \
+         / A: type Ms Ann Lee came. / A: scan Ann Lee / A: all / B: type Mr Lee rang.",
     ] {
         assert_eq!(search::play(&split(steps)), Ok(()), "{steps}");
     }
@@ -480,6 +510,101 @@ fn a_missing_question_is_a_broken_rule() {
         let said = search::alone(&split(&steps));
         let is_it = |why: &String| why.contains("but is new");
         assert_eq!(said.as_ref().is_err_and(is_it), is_seen, "{lee}: {said:?}");
+    }
+    // Somebody with the other title, or one of two, as the real words say it.
+    let stones = |last: &str| {
+        format!(
+            "A@1: doc Ms Belle Stone came. / B@1: doc Mr Stone rang. / C@1: doc {last} \
+             / A: scan Belle Stone / A: all / B: scan Stone / B: all / C: scan Stone"
+        )
+    };
+    for (steps, words, number, why) in [
+        (
+            "A@1: doc Ms Ann Lee came. / B@1: doc He wrote \"Mr Ann Hart has paid\" to Mr Lee. \
+             / A: scan Ann Lee / A: all / B: scan Lee"
+                .to_owned(),
+            "Lee",
+            1,
+            "has the other title than 1",
+        ),
+        (
+            stones("Hart met Stone."),
+            "Stone",
+            2,
+            "may be somebody else than 2",
+        ),
+        (
+            stones("Hart Ms Stone paid.") + " / C: scan Hart Ms / C: replace Hart Ms#0",
+            "Stone",
+            2,
+            "with the other title",
+        ),
+    ] {
+        let said = search::taken(&split(&steps), words, number);
+        let is_seen = (said.as_ref()).is_err_and(|said| said.contains(why));
+        assert!(is_seen, "{steps}: {said:?}");
+    }
+    // Two names of one person that no list holds together.
+    let said = search::unlisted(&split(
+        "A@1: doc <b>Ann Maria\\nLee</b> Partner. **Mr Harts** Partner. \
+         **[Ann\\nLee](https://x.invalid)** Partner. / A: detect Maria\\nLee \
+         / A: replace Maria\\nLee#0 / A: add Ann Maria Lee",
+    ));
+    let is_seen = (said.as_ref()).is_err_and(|said| said.contains("is asked about as"));
+    assert!(is_seen, "{said:?}");
+    // An answer with a name that the user never gave him.
+    let said = search::unsame(&split(
+        "A@0: doc ANN\\nLEE sat. Ann agreed. / A: mark Ann#0 / A: over E|. / A: org Ann#0 \
+         / A: same ANN\\nL.E#0|Ann#0",
+    ));
+    let is_seen = (said.as_ref()).is_err_and(|said| said.contains("an answer says \"Ann\""));
+    assert!(is_seen, "{said:?}");
+    // What may stay where the user kept it: a case of that very name, and
+    // initials that are somebody else's.
+    for (steps, words, number, is_his) in [
+        (
+            "B@0: doc Верах Титова sat. Вера Титова left. / B: scan Верах Титова|Вера Титова \
+             / B: all / B: keep-one Верах Титова#0",
+            "Титова",
+            2,
+            true,
+        ),
+        (
+            "B@0: doc Анна Титова sat. Вера Титова left. / B: scan Анна Титова|Вера Титова \
+             / B: all / B: keep-one Анна Титова#0",
+            "Титова",
+            2,
+            false,
+        ),
+        (
+            "A@1: doc Ann Lee sat. / B@2: doc So A. L. left. / A: scan Ann Lee / A: all \
+             / B: scan A. L / B: not A. L / B: move 1",
+            "A. L",
+            1,
+            true,
+        ),
+        (
+            "A@1: doc A. L. sat. / B@2: doc So A. L. left. / A: scan A. L / A: all \
+             / B: scan A. L / B: not A. L / B: move 1",
+            "A. L",
+            1,
+            false,
+        ),
+    ] {
+        let stays = search::may_stay(&split(steps), words, number);
+        assert_eq!(stays, is_his, "{steps}");
+    }
+    // Initials and the surname below them, where the text has them on one line.
+    for (words, text, is_it) in [
+        ("A M\nLee", "A M\nLee Ann sat. A. M. Lee too.", true),
+        ("A M\nLee", "A M\nLee Ann sat. Ann Lee too.", false),
+        ("Ann\nLee", "Ann\nLee Hart sat. Ann Lee too.", false),
+    ] {
+        assert_eq!(
+            world::initials_again(words, text),
+            is_it,
+            "{words:?} of {text:?}"
+        );
     }
 }
 

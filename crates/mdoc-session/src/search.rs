@@ -397,6 +397,11 @@ struct Pasted {
     /// Those that stood for people who were apart when it arrived: they read
     /// nobody.
     nobodys: BTreeSet<String>,
+    /// Those that meant two people beside other documents when it arrived: mdoc
+    /// waits until the user says who, whatever leaves.
+    asked: BTreeSet<String>,
+    /// It was looked at once.
+    arrived: bool,
 }
 
 struct Written {
@@ -413,6 +418,9 @@ struct Written {
     numbered: BTreeSet<String>,
     /// Those of `placed` with no place left.
     gone: BTreeSet<String>,
+    /// The highest number that ever stood in each of its slots: a move may give
+    /// one that was replaced again a lower one.
+    highest: [Number; 6],
     /// Its slots whose name was forgotten.
     forgotten: BTreeSet<usize>,
     /// Its Project, or itself in Unfiled, at the last look.
@@ -452,6 +460,12 @@ impl Written {
             (true, false) => By::Places,
             (true, true) => By::Both,
             (false, _) => By::Number,
+        }
+    }
+
+    fn holds(&mut self, slots: &Slots) {
+        for (highest, slot) in self.highest.iter_mut().zip(slots) {
+            *highest = (*highest).max(number_of(slot).unwrap_or_default());
         }
     }
 
@@ -534,8 +548,15 @@ impl Written {
     /// Whether `name` is somebody else than all whom `alias` may mean: who are
     /// where it stood, and where its number counts, that one. Not where one was
     /// replaced again since: after a merge and an Undo the first numbers stay
-    /// one, a known limit.
-    fn is_else(&self, name: usize, alias: &str, project: &Option<String>, slots: &Slots) -> bool {
+    /// one, a known limit, unless `changed`: a move alone made it read `name`.
+    fn is_else(
+        &self,
+        name: usize,
+        alias: &str,
+        project: &Option<String>,
+        slots: &Slots,
+        changed: bool,
+    ) -> bool {
         let Some(people) = self.stood(alias, project) else {
             return false;
         };
@@ -543,12 +564,14 @@ impl Written {
         let his = slots.iter().zip(self.names).filter(|(_, one)| *one == name);
         let his: BTreeSet<_> = his.filter_map(|(slot, _)| number_of(slot)).collect();
         let last = people.values().min();
-        let since = there.iter().chain(&his).any(|number| Some(number) > last);
+        let since = (self.highest.iter().zip(self.names))
+            .filter(|(_, one)| *one == name || people.contains_key(one))
+            .any(|(number, _)| Some(number) > last);
         if there.is_empty() {
             return false;
         }
         there.extend(self.there(alias, project, slots));
-        !since && !his.is_empty() && there.is_disjoint(&his)
+        (!since || changed) && !his.is_empty() && there.is_disjoint(&his)
     }
 }
 
@@ -559,6 +582,10 @@ struct World {
     projects: Vec<String>,
     /// By the tag that its text starts with.
     replies: Vec<Pasted>,
+    /// Whom each alias of a reply read at the last look, by what shows it.
+    read: BTreeMap<(String, usize, String), usize>,
+    /// A document went elsewhere with the last step.
+    moved: bool,
     /// Whom each number stood for.
     whose: BTreeMap<Number, BTreeSet<usize>>,
     /// The people a merge ever joined: each has the first of them.
@@ -725,6 +752,7 @@ impl<D: Driver> Run<'_, D> {
                 went.push((std::mem::replace(was, now.clone()), now));
             }
         }
+        self.world.moved = !went.is_empty();
         let World {
             known, forgotten, ..
         } = &mut *self.world;
@@ -1024,6 +1052,8 @@ impl<D: Driver> Run<'_, D> {
             slots,
             due,
             nobodys,
+            asked: BTreeSet::new(),
+            arrived: false,
         });
         Some(reply)
     }
@@ -1187,6 +1217,8 @@ impl<D: Driver> Run<'_, D> {
             let shown = self.slots(document)?;
             let stored = self.stored(document)?;
             self.world.documents[document].shows(&shown);
+            self.world.documents[document].holds(&shown);
+            self.world.documents[document].holds(&stored);
             for (what, slots) in [("the window", &shown), ("the record", &stored)] {
                 self.check_slots(what, document, slots)?;
             }
@@ -1270,6 +1302,10 @@ impl<D: Driver> Run<'_, D> {
             Some(ReplyOwner::Project(id)) if !stays => (left, Some(id)),
             _ => (self.beside(document), project),
         };
+        let unread = match self.world.replies[tag].asked.is_empty() {
+            true => BTreeSet::new(),
+            false => self.unread(id)?,
+        };
         let mut beside = Vec::new();
         for one in near {
             beside.push((one, of.clone(), self.stored(one)?));
@@ -1279,8 +1315,11 @@ impl<D: Driver> Run<'_, D> {
             slots,
             due,
             nobodys,
+            asked,
+            arrived,
             ..
         } = &self.world.replies[tag];
+        let mut now_asked = BTreeSet::new();
         let documents = &self.world.documents;
         for (slot, now) in slots.iter().zip(read(restored)?) {
             let shown = (shown.iter())
@@ -1319,29 +1358,39 @@ impl<D: Driver> Run<'_, D> {
                 continue;
             };
             let Some(name) = name_in(&now)? else {
-                if due.contains(slot)
-                    && !self.world.forgot
-                    && !shown.iter().any(unsaid)
-                    && !elsewhere()
-                {
+                let two = shown.iter().any(unsaid) || elsewhere();
+                let waits = asked.contains(slot) && unread.contains(slot);
+                if due.contains(slot) && !self.world.forgot && !two && !waits {
                     return Err(format!(
                         "{what} to document {document} restores no one for {slot}"
                     ));
                 }
+                if two && !arrived {
+                    now_asked.insert(slot.clone());
+                }
                 continue;
             };
+            // The document that it answers says it first, wherever it is.
+            let says = shown[..2].iter().all(|(one, project, slots)| {
+                let there = one.stood(slot, project);
+                there.is_some_and(|people| people.contains_key(&name))
+                    && one.reads(slot, project, slots) == Some(Reads::Somebody)
+            });
             if nobodys.contains(slot) {
                 return Err(format!(
                     "{what} to document {document} names {now} for {slot}, which stood for two people"
                 ));
             }
-            if !self.world.forgot && (nobody_beside || all(&is_nobody)) {
+            if !self.world.forgot && !says && (nobody_beside || all(&is_nobody)) {
                 return Err(format!(
                     "{what} to document {document} names {name} for {slot}, who are two people now",
                     name = NAMES[name].0
                 ));
             }
-            let is_else = |(one, project, slots): &Shown| one.is_else(name, slot, project, slots);
+            let read = self.world.read.get(&(what.into(), tag, slot.clone()));
+            let changed = self.world.moved && read.is_some_and(|read| *read != name);
+            let is_else =
+                |(one, project, slots): &Shown| one.is_else(name, slot, project, slots, changed);
             // The document it answers may have left with that name there.
             let is_his = shown[..2].iter().any(|(one, _, slots)| {
                 let mut there = slots.iter().zip(one.names);
@@ -1354,6 +1403,8 @@ impl<D: Driver> Run<'_, D> {
                 ));
             }
             self.world.reached.restored += 1;
+            let read = &mut self.world.read;
+            read.insert((what.into(), tag, slot.clone()), name);
             let whose = &self.world.whose[&number];
             let one = &self.world.one;
             if !whose.iter().any(|who| one[*who] == one[name]) {
@@ -1378,7 +1429,17 @@ impl<D: Driver> Run<'_, D> {
                 ));
             }
         }
+        let reply = &mut self.world.replies[tag];
+        reply.asked.extend(now_asked);
+        reply.arrived = true;
         Ok(())
+    }
+
+    /// The aliases of a saved reply that mdoc asks the user about.
+    fn unread(&mut self, id: &str) -> Result<BTreeSet<String>, String> {
+        let (reply, mut known) = (self.app.vault().open_reply(id)).map_err(|e| e.to_string())?;
+        let unread = known.project().unread(&reply.open()).into_iter();
+        Ok(unread.map(|at| reply.markdown[at].to_owned()).collect())
     }
 
     /// Everything that waits is done: each document would open again as it
@@ -1413,6 +1474,8 @@ pub fn run_in<L: Launcher>(
         documents: Vec::new(),
         projects: Vec::new(),
         replies: Vec::new(),
+        read: BTreeMap::new(),
+        moved: false,
         whose: BTreeMap::new(),
         one: [0, 1, 2, 3, 4, 5],
         known: BTreeMap::new(),
@@ -1442,6 +1505,7 @@ pub fn run_in<L: Launcher>(
                     placed: BTreeSet::new(),
                     numbered: BTreeSet::new(),
                     gone: BTreeSet::new(),
+                    highest: [0; 6],
                     forgotten: BTreeSet::new(),
                     owner: String::new(),
                 });

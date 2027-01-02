@@ -1,0 +1,4 @@
+# A place was replaced again after a merge and an Undo, then a move gave it a lower
+# number. The reply reads as before, but the check had forgotten the higher number.
+# The search took that for a fault.
+(6330001161, &[op(Mark, 0, 2, true), op(Apply, 0, 0, true), op(Scan, 1, 0, true), op(Mark, 2, 5, true), op(Apply, 2, 0, true), op(Apply, 1, 0, true), op(ReplaceClipboard, 1, 0, true), op(PasteReply, 1, 0, true), op(MoveNew, 2, 0, true), op(Merge, 1, 3, true), op(Move, 0, 3, true), op(Undo, 1, 0, true), op(Apply, 1, 0, true), op(Move, 1, 5, true), ])
