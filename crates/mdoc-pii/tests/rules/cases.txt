@@ -1,5 +1,5 @@
 The fixed cases of the names rebuild (#2170): 149 of the test model's 168, and
-829 on real words. `##` starts a case with an empty Vault, `--` goes on in the
+832 on real words. `##` starts a case with an empty Vault, `--` goes on in the
 one before. Steps stand in lines, or on one line with " / " between them;
 `world.rs` says what each does. `A@2` is a letter of Project 2,
 `A@0` an Unfiled one, `A` one of Project 1. `=` is what leaves, checked and recorded; `stands` the stored text.
@@ -2711,3 +2711,9 @@ C@2: doc Maya Hart Ltd signed. Daniel Hart replied. Hart left. / C: detect Maya 
 E@3: doc Maya Hart called. / E: detect Maya Hart / E: all / F@0: doc Maya Hart Ltd signed. Hart left. / F: detect Maya Hart / F: replace Hart / F: move 3 / F: all / E: stands PERSON_1 called. / F: = ORG_3 signed. PERSON_2 left.
 ## a word the user corrected is decided with the firm that takes it in
 A@1: doc Maya Hart, Blue Ltd signed. / A: detect Maya Hart|Blue Ltd=org / A: replace Blue Ltd / A: fix Maya Hart|Hart / A: fix Blue Ltd|Maya Hart, Blue Ltd / A: asks / A: = ORG_1 signed.
+## an organization's answer says nothing of the person found in its name, also without a legal form
+A@1: doc Haus Sabine Müller paid. Müllers left. / A: detect Haus Sabine Müller=org / A: detect Sabine Müller / A: replace Haus Sabine Müller / A: asks Müllers / A: refused / A: all / A: = ORG_1 paid. PERSON_2 left.
+## nor where a scan took more words for the organization than its name has
+A@0: doc It was paid by Sabine Müller on Monday. Müllers called. / A: scan paid by Sabine Müller on Monday=org / A: scan Sabine Müller / A: replace-one paid by Sabine Müller on Monday#0 / A: asks Müllers / A: refused
+## who is found only in an organization's name is nobody of the letter
+B@1: doc Maya Hart called. / B: detect Maya Hart / A@1: doc The Maya Hart Foundation signed. Daniel Hart replied. Hart left. / A: detect The Maya Hart Foundation=org / A: detect Maya Hart|Daniel Hart / A: all / A: = ORG_1 signed. PERSON_2 replied. PERSON_3 left.

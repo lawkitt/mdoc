@@ -2286,7 +2286,6 @@ impl Seen<'_> {
             let firms: Vec<_> = (finds.iter())
                 .filter(|find| find.category == Category::Organization)
                 .map(|find| &find.range)
-                .filter(|at| firm::has_form(&self.open.text[(*at).clone()]))
                 .collect();
             let in_firm = |find: &Span| {
                 let at = &find.range;
