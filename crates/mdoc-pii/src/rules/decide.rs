@@ -1003,9 +1003,9 @@ fn correct_find(open: &mut Open, was: &Span, range: Range<usize>, category: Cate
     decide_anew(open, &range);
     // Another name in it that the user lets go of is still asked about.
     let inside = |at: &Range<usize>| was.range.start <= at.start && at.end <= was.range.end;
-    // So is the person in a firm, whichever words are the firm's.
+    // So is the person in a firm or an address, whichever words are its own.
     let hers = |f: &Span| {
-        was.category == Category::Organization
+        was.category != Category::Person
             && f.category == Category::Person
             && !f.guess
             && f.range != was.range
@@ -1113,9 +1113,9 @@ fn put(
     open.sort();
 }
 
-/// A find is what is still to decide. The person found in a replaced firm stays
-/// found, as the firm's alias says nothing of them: with "Sabine Müller Ltd"
-/// replaced, "Müllers" is still somebody.
+/// A find is what is still to decide. The person found in a replaced firm or
+/// address stays found, as its alias says nothing of them: with "Sabine Müller
+/// Ltd" replaced, "Müllers" is still somebody.
 fn decided(open: &mut Open, names: &Names) {
     open.leave_aliases();
     if open.finds.is_empty() {
