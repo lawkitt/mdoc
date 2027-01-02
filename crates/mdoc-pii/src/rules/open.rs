@@ -309,9 +309,9 @@ impl Open {
         self.finds.iter().filter(move |find| !over(find))
     }
 
-    /// Whether a search found a person at `find`, and an organization is replaced
-    /// over their last word that has others beside it: "Ann Lee" with "Lee Ltd"
-    /// replaced, too, or "Haus Ann Lee".
+    /// Whether a search found a person at `find`, and what is no person is
+    /// replaced over their last word and others beside it: "Ann Lee" with "Lee
+    /// Ltd" replaced, too, or with "Ann Lee, 12 Harbour Street".
     pub fn in_firm(&self, find: &Span, names: &Names) -> bool {
         let at = &find.range;
         let firm = (self.marks).get(self.marks.partition_point(|mark| mark.range.end < at.end));
@@ -322,7 +322,7 @@ impl Open {
             && !find.guess
             && firm.is_some_and(|mark| {
                 let category = mark.name().and_then(|number| names.category(number));
-                category == Some(Category::Organization) && has(mark)
+                category.is_some_and(|category| category != Category::Person) && has(mark)
             })
     }
 

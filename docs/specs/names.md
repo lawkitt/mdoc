@@ -103,8 +103,8 @@ All else gets its own alias.
 
 ## What a Project knows
 
-The words of its documents' places and finds, also a person's in an
-organization, once replaced there, and its names' own; of a person each word of
+The words of its documents' places and finds, also a person's inside
+others, once replaced there, and its names' own; of a person each word of
 three letters or more. Not words the user corrected away or called no name.
 
 ## What leaves

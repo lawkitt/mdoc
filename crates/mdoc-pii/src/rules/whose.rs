@@ -2278,21 +2278,21 @@ impl Seen<'_> {
     }
 
     /// Where the people's names wait here to be replaced. The "Maya Hart" found
-    /// in "Maya Hart Ltd" is nobody of this document.
+    /// in "Maya Hart Ltd", or in an address, is nobody of this document.
     fn people_here(&self) -> &[Range<usize>] {
         self.people_here.get_or_init(|| {
             let finds = &self.open.finds;
             let names: Vec<_> = finds.iter().map(|find| find.range.clone()).collect();
-            let firms: Vec<_> = (finds.iter())
-                .filter(|find| find.category == Category::Organization)
+            let others: Vec<_> = (finds.iter())
+                .filter(|find| find.category != Category::Person)
                 .map(|find| &find.range)
                 .collect();
             let in_firm = |find: &Span| {
                 let at = &find.range;
-                let has = |firm: &&Range<usize>| {
-                    overlap(firm, at) && (firm.start < at.start || at.end < firm.end)
+                let has = |other: &&Range<usize>| {
+                    *other != at && other.start <= at.start && at.end <= other.end
                 };
-                firms.iter().any(has)
+                others.iter().any(has)
                     || self.open.in_firm(find, self.names)
                     || (self.firm_around(at, None, find.category, &names)).is_some()
             };

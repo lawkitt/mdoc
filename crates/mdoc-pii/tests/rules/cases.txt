@@ -1,5 +1,5 @@
 The fixed cases of the names rebuild (#2170): 149 of the test model's 168, and
-832 on real words. `##` starts a case with an empty Vault, `--` goes on in the
+835 on real words. `##` starts a case with an empty Vault, `--` goes on in the
 one before. Steps stand in lines, or on one line with " / " between them;
 `world.rs` says what each does. `A@2` is a letter of Project 2,
 `A@0` an Unfiled one, `A` one of Project 1. `=` is what leaves, checked and recorded; `stands` the stored text.
@@ -2717,3 +2717,10 @@ A@1: doc Haus Sabine Müller paid. Müllers left. / A: detect Haus Sabine Mülle
 A@0: doc It was paid by Sabine Müller on Monday. Müllers called. / A: scan paid by Sabine Müller on Monday=org / A: scan Sabine Müller / A: replace-one paid by Sabine Müller on Monday#0 / A: asks Müllers / A: refused
 ## who is found only in an organization's name is nobody of the letter
 B@1: doc Maya Hart called. / B: detect Maya Hart / A@1: doc The Maya Hart Foundation signed. Daniel Hart replied. Hart left. / A: detect The Maya Hart Foundation=org / A: detect Maya Hart|Daniel Hart / A: all / A: = ORG_1 signed. PERSON_2 replied. PERSON_3 left.
+## nor does any other alias say anything of the person found under it, but their own
+A@1: doc Send it to Maya Hart, 12 Harbour Street, Leeds. The Harts left. / A: detect Maya Hart, 12 Harbour Street, Leeds / A: detect Maya Hart / A: replace Maya Hart, 12 Harbour Street, Leeds / A: asks Harts / A: refused / A: not Harts / A: asks / A: = Send it to ADDRESS_1. The Harts left.
+B@2: doc Tenant Sabine Müller met Müllers. / B: scan Tenant Sabine Müller=other / B: scan Sabine Müller / B: replace Tenant Sabine Müller / B: asks Müllers / B: refused
+## a place that the user gave to somebody is that person, and nobody else waits there
+A@1: doc Send it to Maya Hart, 12 Harbour Street, Leeds. Hart left. / A: detect Maya Hart, 12 Harbour Street, Leeds / A: scan Maya Hart / A: replace Hart / A: replace Maya Hart, 12 Harbour Street, Leeds / A: same Maya Hart, 12 Harbour Street, Leeds|Hart / A: asks / A: type The Harts sat. / A: asks Harts
+## who is asked about beside another find that only reaches into the name still waits in the letter
+C@1: doc Okafor wrote. / C: mark Okafor / C: all / B@1: doc Samuel Okafor called. / B: detect Samuel Okafor / B: all / B: list-merge Okafor|Samuel Okafor / A@0: doc Okafor signed. The signer was Olivia Okafor, 7 May. / A: mark Okafor / A: replace-one Okafor#0 / A: scan Olivia Okafor / A: mark Okafor, 7=other / A: move 1 / B: stands PERSON_2 called. / A: stands PERSON_3 signed. The signer was Olivia Okafor, 7 May.

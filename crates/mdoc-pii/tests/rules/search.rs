@@ -5811,13 +5811,13 @@ fn sound(world: &mut World, id: &str) -> Result<(), String> {
     let over = |at: Range<usize>| {
         (d.state.places.iter()).any(|p| p.range.start <= at.start && at.end <= p.range.end)
     };
-    // The person that a search found in an organization's name stays found.
+    // The person that a search found in what is no person's name stays found.
     let in_firm = |find: &Find| {
         let words = &d.real_text()[d.state.real(find.range.start)..d.state.real(find.range.end)];
         let firm = |place: &Place| {
             let said = on_one_line(place.words.as_deref().unwrap_or_default());
             let name = names.get(names.root(place.number));
-            name.is_some_and(|name| name.category == Category::Organization)
+            name.is_some_and(|name| name.category != Category::Person)
                 && said.len() > on_one_line(words).len()
         };
         let mut places = d.state.places.iter();
