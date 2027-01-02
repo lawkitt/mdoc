@@ -1,5 +1,5 @@
 The fixed cases of the names rebuild (#2170): 149 of the test model's 168, and
-728 on real words. `##` starts a case with an empty Vault, `--` goes on in the
+730 on real words. `##` starts a case with an empty Vault, `--` goes on in the
 one before. Steps stand in lines, or on one line with " / " between them;
 `world.rs` says what each does. `A@2` is a letter of Project 2,
 `A@0` an Unfiled one, `A` one of Project 1. `=` is what leaves, checked and recorded; `stands` the stored text.
@@ -2411,3 +2411,8 @@ A@3: doc Dear Ann\nPlease call. / B@0: doc Dear Ann\nThank you. / A: detect Ann 
 ## a line ends where the reader sees it: at any <br>, but not in a comment
 A@1: doc Ms Lee<br class="sig" />Boston is far. / B@1: doc Mr Ann Lee left. Lee paid. / A: detect Ms Lee / A: all / B: detect Ann Lee / B: all / B: stands Mr PERSON_2 left. PERSON_3 paid.
 A@2: doc Ms Lee <!-- <br> -->Boston sat. / B@2: doc Mr Ann Lee left. Lee paid. / A: detect Ms Lee / A: all / B: detect Ann Lee / B: all / B: stands Mr PERSON_5 left. PERSON_5 paid.
+## a lone surname is nobody's where a Mr and a Ms have it, also when one stands above another line only
+A@1: doc Mr Lee\nElm Row Ltd / B@1: doc Ms Lee\nBoston is far. / C@1: doc Lee paid. / A: detect Mr Lee|Elm Row Ltd=org / A: all / B: detect Ms Lee / B: all / C: detect Lee / C: all / C: stands PERSON_4 paid.
+## a name in a comment between two words, or a <br> in one, changes nothing for them
+A@1: doc We met Ann <!-- Bob Hart -->Lee today. / B@1: doc We met Ann today. / A: scan Ann / A: replace-one Ann#0 / A: scan Bob Hart / A: replace Bob Hart / B: detect Ann / B: all / B: stands We met PERSON_3 today.
+A@2: doc <!-- <br> -->We met Ann<br>Lee today. / B@2: doc We met Ann today. / A: detect Ann / A: all / B: detect Ann / B: all / B: stands We met PERSON_5 today.

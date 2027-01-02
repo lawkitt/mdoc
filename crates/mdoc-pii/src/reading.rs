@@ -484,6 +484,8 @@ impl Scan {
                 at += 1;
                 continue;
             }
+            // One in a comment was passed over with it.
+            while breaks.next_if(|tag| tag.start < at).is_some() {}
             if let Some(tag) = breaks.next_if(|tag| tag.start == at) {
                 scan.line_ends.push(tag.clone());
                 scan.space(tag.clone(), &mut spaced);

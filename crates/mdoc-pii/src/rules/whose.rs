@@ -219,8 +219,11 @@ impl<'a> Seen<'a> {
         let by_place = ByPlace::of(open.marks.iter().map(|mark| &mark.range));
         let others = |near: &Range<usize>, own: &Range<usize>| {
             by_place.touched(near).into_iter().any(|at| {
-                let name = open.marks[at].name();
-                open.marks[at].range != *own
+                let (name, range) = (open.marks[at].name(), &open.marks[at].range);
+                // One that stands between the two, in a comment, is neither.
+                let between = near.start < range.start && range.end < near.end;
+                *range != *own
+                    && !between
                     && name.is_some_and(|n| words[at].len() > 1 || !names.is_person(n))
             })
         };
@@ -312,16 +315,18 @@ impl<'a> Seen<'a> {
         self.once().chain(held)
     }
 
-    /// Who is known by a lone word alone, as all know it or only perhaps
-    /// ([`Used::may_be_somebody`]), with that word.
-    fn lone_people(&self) -> impl Iterator<Item = (Number, &Rc<Words>)> {
+    /// Who is known by the lone `word` alone, as all know it or only perhaps
+    /// ([`Used::may_be_somebody`]).
+    fn lone_people(&self, word: &Words, wordings: &Wordings) -> impl Iterator<Item = Number> {
         let here = (self.named()).filter(|(at, ..)| self.may_be_somebody[*at]);
         let there = self.there().filter(|one| one.may_be_somebody);
         let known = self.full.iter();
         (known.flat_map(|(number, all)| all.iter().map(|words| (*number, words))))
             .chain(here.map(|(_, number, words)| (number, words)))
             .chain(there.map(|one| (one.number, &one.words)))
-            .filter(|(number, words)| words.len() == 1 && self.is_open(*number))
+            .filter(|(_, words)| words.len() == 1 && wordings.one(word, words))
+            .map(|(number, _)| number)
+            .filter(|number| self.is_open(*number))
     }
 
     fn full_names(&self) -> BTreeMap<Number, Vec<Rc<Words>>> {
@@ -1984,8 +1989,9 @@ impl Seen<'_> {
         full.retain(|one| one.is_none_or(may_be));
         if held.iter().any(|n| self.is_open(*n)) {
             // Whom it may be: a "Mr Whitlock" beside a "Mrs Whitlock", too.
-            let open = held.iter().filter(|n| self.is_open(**n));
-            full.extend(open.map(|n| Some(self.names.root(*n))));
+            let open = self.lone_people(words, wordings).filter(|n| may_be(*n));
+            let held_open = held.iter().copied().filter(|n| self.is_open(*n));
+            full.extend((held_open.chain(open)).map(|n| Some(self.names.root(n))));
             let shares = |n: &Number| self.is_open(*n) && !self.is_other(*n, &full);
             let any = held.iter().any(shares);
             // A firm of this name says nothing of the people.
@@ -2078,12 +2084,10 @@ impl Seen<'_> {
         theirs: Option<bool>,
         wordings: &Wordings,
     ) -> bool {
-        (self.lone_people())
-            .filter(|(_, w)| wordings.one(word, w))
-            .any(|(n, _)| {
-                let its = self.woman(n);
-                (woman.is_none() || !two(its, woman)) && (two(its, theirs) || self.is_other(n, all))
-            })
+        self.lone_people(word, wordings).any(|n| {
+            let its = self.woman(n);
+            (woman.is_none() || !two(its, woman)) && (two(its, theirs) || self.is_other(n, all))
+        })
     }
 
     /// Whether `number` is a person of whom the Project knows a lone word only.
@@ -2191,8 +2195,8 @@ impl Seen<'_> {
         if all.len() > 1 {
             return true;
         }
-        let open = (self.lone_people()).filter(|(_, w)| lone.len() == 1 && wordings.one(lone, w));
-        let open: Vec<Number> = open.map(|(n, _)| self.names.root(n)).collect();
+        let open = (self.lone_people(lone, wordings)).filter(|_| lone.len() == 1);
+        let open: Vec<Number> = open.map(|n| self.names.root(n)).collect();
         all.extend(open.iter().map(|n| Some(*n)));
         open.iter().any(|n| self.is_other(*n, &all))
     }
