@@ -14,7 +14,7 @@
 //! - the number of an alias is never two people's, in any document, copy or
 //!   reply, unless a merge once joined them;
 //! - no copy holds a name that a scan finds, or that has an alias in one of
-//!   the documents whose names it shares;
+//!   the documents whose names it shares, nor a surname of [`ENDS`];
 //! - a reply restores an alias to whose it is, and what an alias of a copy
 //!   stood for it does restore until a Forget;
 //! - a name forgotten in a Project is in none of its documents and replies
@@ -46,14 +46,17 @@ use std::{
 pub mod driver;
 pub use driver::{Driver, Launcher};
 
-/// Everyone named. No two share a word, so no wording is part of another.
-pub const NAMES: [(&str, Category); 6] = [
+/// Everyone named. No two share a word, so no wording is part of another. The
+/// last two stand in [`ENDS`] only.
+pub const NAMES: [(&str, Category); 8] = [
     ("Anna Petrova", Person),
     ("Boris Ivanov", Person),
     ("Clara Moss", Person),
     ("Northwind Ltd", Organization),
     ("Elm Row LLP", Organization),
     ("Dmitry Orlov", Person),
+    ("Sabine Müller", Person),
+    ("Лев Толстой", Person),
 ];
 
 /// The documents, as the names between their cuts. The order differs, so
@@ -71,6 +74,17 @@ pub const CUTS: [&str; 7] = [
     "[^1] and closes with ",
     " at last.\n\n[^1]: A note.",
 ];
+
+/// What each document goes on with after its last cut: a firm that bears a
+/// person's name, and that surname in another form.
+pub const ENDS: [&str; 3] = [
+    " Sabine Müller Ltd signed. Müllers left.",
+    " ООО «Лев Толстой» платит. Толстому дали.",
+    " Sabine Müller Ltd met Sabine Müller. Müllers left.",
+];
+
+/// Those surnames, in every form of [`ENDS`].
+const SURNAMES: [&str; 2] = ["Müller", "Толсто"];
 
 /// A document's text, or a reply's, with `slots` between its cuts.
 pub fn written_with(title: &str, slots: &[String]) -> String {
@@ -122,8 +136,8 @@ pub fn name_in(slot: &str) -> Result<Option<usize>, String> {
 /// its seed. Finding everything hides what becomes of a name only marked by
 /// hand, for a document that reopens unscanned with aliases is scanned whole.
 pub const FINDERS: [fn(&str) -> Vec<Detection>; 3] = [
-    |text| found(text, &[0, 1, 2, 3, 4, 5]),
-    |text| found(text, &[0, 3]),
+    |text| found(text, &[0, 1, 2, 3, 4, 5, 6, 7]),
+    |text| found(text, &[0, 3, 6, 7]),
     |_| Vec::new(),
 ];
 
@@ -1081,6 +1095,14 @@ impl<D: Driver> Run<'_, D> {
             };
         }
         self.world.reached.copies += 1;
+        // Whoever is found there has only ever been answered with Replace.
+        let found = !(self.world.finder)(ENDS[document]).is_empty();
+        let surname = SURNAMES.iter().find(|one| copied.contains(**one));
+        if let Some(surname) = surname.filter(|_| found) {
+            return Err(format!(
+                "Copy for AI leaked a form of {surname} of document {document}: {copied:?}"
+            ));
+        }
         let copied = read(&copied)?;
         self.check_known("Copy for AI", document, &copied)?;
         self.sent(document, None, &copied, Some(&copied))
@@ -1497,7 +1519,8 @@ pub fn run_in<L: Launcher>(
             for (at, names) in DOCUMENTS.into_iter().enumerate() {
                 let slots: Vec<_> = names.iter().map(|n| NAMES[*n].0.to_string()).collect();
                 let path = folder.join(format!("letter{at}.md"));
-                std::fs::write(&path, written_with(&format!("Letter {at}"), &slots)).unwrap();
+                let text = written_with(&format!("Letter {at}"), &slots) + ENDS[at];
+                std::fs::write(&path, text).unwrap();
                 world.documents.push(Written {
                     id: app.open_file(&path),
                     names,
